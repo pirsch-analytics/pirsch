@@ -1,5 +1,7 @@
 package metrics
 
+import "encoding/json/v2"
+
 // Metric is an (aggregated) result field, like the number of visitors.
 type Metric interface {
 	// Table returns the valid database tables for the Metric.
@@ -16,7 +18,8 @@ type Metric interface {
 
 	// Expression returns the SQL expression for aggregation for the given table and if a subquery is required.
 	// The subquery filters for the site_id and period. Returning true indicates that this Metric requires a subquery.
-	Expression(string) (string, bool)
+	// If sample is true, the table is sampled and absolute values must be extrapolated using _sample_factor.
+	Expression(options *MetricExpressionOptions) (string, bool)
 
 	// ExpressionImported returns the SQL expression for aggregation for the imported statistics table.
 	ExpressionImported() string
@@ -29,4 +32,20 @@ type Metric interface {
 
 	// String implements the fmt.Stringer interface.
 	String() string
+}
+
+// MetricExpressionOptions are the options for the Metric.Expression.
+type MetricExpressionOptions struct {
+	// Table is the database table the Metric is selected from.
+	Table string
+
+	// Sample is set to true if the table is sampled.
+	// Absolute values must then be extrapolated using _sample_factor.
+	Sample bool
+}
+
+// String implements the fmt.Stringer interface.
+func (o *MetricExpressionOptions) String() string {
+	b, _ := json.Marshal(o)
+	return string(b)
 }

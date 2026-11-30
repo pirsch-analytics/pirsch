@@ -31,7 +31,7 @@ func (m Duration) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m Duration) Expression(_ string) (string, bool) {
+func (m Duration) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Max {
 		return "max(duration_seconds)", false
 	}

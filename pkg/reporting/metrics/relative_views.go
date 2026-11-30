@@ -26,7 +26,7 @@ func (m RelativeViews) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m RelativeViews) Expression(_ string) (string, bool) {
+func (m RelativeViews) Expression(_ *MetricExpressionOptions) (string, bool) {
 	return `toFloat64OrDefault(page_views / greatest((SELECT sum(page_views * sign) FROM "session_v7" %s), 1))`, true
 }
 

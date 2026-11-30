@@ -37,7 +37,7 @@ func (m Start) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m Start) Expression(_ string) (string, bool) {
+func (m Start) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Min {
 		return "min(start)", false
 	}

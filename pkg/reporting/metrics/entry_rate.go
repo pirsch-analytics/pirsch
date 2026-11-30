@@ -26,7 +26,7 @@ func (m EntryRate) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m EntryRate) Expression(_ string) (string, bool) {
+func (m EntryRate) Expression(_ *MetricExpressionOptions) (string, bool) {
 	return `toFloat64OrDefault(entries / greatest((SELECT uniq(visitor_id, session_id) FROM "session_v7" %s), 1))`, true
 }
 

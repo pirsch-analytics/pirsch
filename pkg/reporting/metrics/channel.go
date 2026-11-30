@@ -31,7 +31,7 @@ func (m Channel) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m Channel) Expression(_ string) (string, bool) {
+func (m Channel) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(channel)", false
 	}

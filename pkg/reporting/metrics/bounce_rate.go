@@ -26,7 +26,12 @@ func (m BounceRate) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m BounceRate) Expression(_ string) (string, bool) {
+func (m BounceRate) Expression(options *MetricExpressionOptions) (string, bool) {
+	// bounces is extrapolated when sampling, so the sampled denominator must be as well
+	if options.Sample {
+		return "toFloat64OrDefault(bounces / greatest(uniq(visitor_id, session_id) * any(_sample_factor), 1))", false
+	}
+
 	return "toFloat64OrDefault(bounces / greatest(uniq(visitor_id, session_id), 1))", false
 }
 

@@ -31,7 +31,7 @@ func (m UTMTerm) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m UTMTerm) Expression(_ string) (string, bool) {
+func (m UTMTerm) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(utm_term)", false
 	}

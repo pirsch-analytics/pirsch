@@ -26,7 +26,11 @@ func (m Sessions) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m Sessions) Expression(_ string) (string, bool) {
+func (m Sessions) Expression(options *MetricExpressionOptions) (string, bool) {
+	if options.Sample {
+		return "toUInt64(round(uniq(session_id) * any(_sample_factor)))", false
+	}
+
 	return "toUInt64(uniq(session_id))", false
 }
 

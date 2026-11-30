@@ -31,7 +31,7 @@ func (m City) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m City) Expression(_ string) (string, bool) {
+func (m City) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(city)", false
 	}

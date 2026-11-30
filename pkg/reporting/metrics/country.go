@@ -31,7 +31,7 @@ func (m Country) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m Country) Expression(_ string) (string, bool) {
+func (m Country) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(country_code)", false
 	}

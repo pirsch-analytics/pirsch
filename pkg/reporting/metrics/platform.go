@@ -31,7 +31,7 @@ func (m Platform) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m Platform) Expression(_ string) (string, bool) {
+func (m Platform) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(platform)", false
 	}

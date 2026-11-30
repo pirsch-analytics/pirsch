@@ -26,7 +26,7 @@ func (m AvgSessionDuration) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m AvgSessionDuration) Expression(_ string) (string, bool) {
+func (m AvgSessionDuration) Expression(_ *MetricExpressionOptions) (string, bool) {
 	return "avgOrDefaultIf(duration_seconds, duration_seconds > 0)", false
 }
 

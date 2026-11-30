@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.0.13
+
+* fixed sampling
+
 ## 7.0.12
 
 * added filter step based on the MaxMind GeoLite2 ASN database

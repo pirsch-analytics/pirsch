@@ -29,7 +29,7 @@ func (m ExitPath) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m ExitPath) Expression(_ string) (string, bool) {
+func (m ExitPath) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(exit_path)", false
 	}

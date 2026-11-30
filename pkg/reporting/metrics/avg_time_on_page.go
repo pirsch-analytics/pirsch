@@ -27,7 +27,7 @@ func (m AvgTimeOnPage) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m AvgTimeOnPage) Expression(_ string) (string, bool) {
+func (m AvgTimeOnPage) Expression(_ *MetricExpressionOptions) (string, bool) {
 	return "any(avg_time_on_page)", false
 }
 

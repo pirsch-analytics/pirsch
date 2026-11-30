@@ -5616,3 +5616,58 @@ func saveFunnelSessionUpdates(t *testing.T) {
 
 	assert.NoError(t, client.SavePageViews(context.Background(), pageViews))
 }
+
+func TestQuerySampling(t *testing.T) {
+	db.CleanupDB(t, client)
+	q, from, to := newQuery()
+	const n = 20_000
+	sessions := make([]model.Session, 0, n)
+
+	for i := range n {
+		sessions = append(sessions, model.Session{
+			Sign:      1,
+			Version:   1,
+			SiteID:    1,
+			VisitorID: uint64(i+1) * 0x9E3779B97F4A7C15, // spread visitor IDs across the uint64 range
+			SessionID: uint32(i + 1),
+			Time:      from.Add(time.Hour),
+			Start:     from.Add(time.Hour),
+			EntryPath: "/",
+			ExitPath:  "/",
+			PageViews: 2,
+			IsBounce:  i%2 == 0,
+		})
+	}
+
+	assert.NoError(t, client.SaveSessions(context.Background(), sessions))
+	req := request.Request{
+		SiteID: 1,
+		Period: request.Period{
+			From:     from,
+			To:       to,
+			Timezone: time.UTC,
+		},
+		Metrics: []metrics.Metric{
+			metrics.Visitors{},
+			metrics.PageViews{},
+			metrics.Sessions{},
+			metrics.Bounces{},
+			metrics.BounceRate{},
+		},
+		Options: &request.Options{
+			Sample: n / 10,
+		},
+	}
+	assert.Empty(t, req.Validate())
+	r := q.Run(req)
+	assert.Empty(t, r.Meta.Errors)
+
+	if assert.Len(t, r.Results, 1) {
+		// the sampled values must be extrapolated to the full data set
+		assert.InEpsilon(t, float64(n), float64(r.Results[0].MetricValues[0].(uint64)), 0.2)
+		assert.InEpsilon(t, float64(n*2), float64(r.Results[0].MetricValues[1].(uint64)), 0.2)
+		assert.InEpsilon(t, float64(n), float64(r.Results[0].MetricValues[2].(uint64)), 0.2)
+		assert.InEpsilon(t, float64(n/2), float64(r.Results[0].MetricValues[3].(uint64)), 0.2)
+		assert.InDelta(t, 0.5, r.Results[0].MetricValues[4], 0.1)
+	}
+}

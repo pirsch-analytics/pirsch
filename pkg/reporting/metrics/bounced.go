@@ -31,7 +31,7 @@ func (m Bounced) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m Bounced) Expression(_ string) (string, bool) {
+func (m Bounced) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Min {
 		return "min(is_bounce)", false
 	}

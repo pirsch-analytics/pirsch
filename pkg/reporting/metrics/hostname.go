@@ -31,7 +31,7 @@ func (m Hostname) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m Hostname) Expression(_ string) (string, bool) {
+func (m Hostname) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(hostname)", false
 	}

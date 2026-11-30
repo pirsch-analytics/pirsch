@@ -28,7 +28,7 @@ func (m CR) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m CR) Expression(_ string) (string, bool) {
+func (m CR) Expression(_ *MetricExpressionOptions) (string, bool) {
 	return `toFloat64OrDefault(visitors / greatest((SELECT uniq(visitor_id) FROM "session_v7" %s), 1))`, true
 }
 

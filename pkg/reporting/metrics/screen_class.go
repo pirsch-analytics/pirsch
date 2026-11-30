@@ -31,7 +31,7 @@ func (m ScreenClass) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m ScreenClass) Expression(_ string) (string, bool) {
+func (m ScreenClass) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(screen_class)", false
 	}

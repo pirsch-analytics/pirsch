@@ -31,7 +31,7 @@ func (m OSVersion) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m OSVersion) Expression(_ string) (string, bool) {
+func (m OSVersion) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(os_version)", false
 	}

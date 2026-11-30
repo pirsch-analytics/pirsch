@@ -31,7 +31,7 @@ func (m Extended) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m Extended) Expression(_ string) (string, bool) {
+func (m Extended) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Max {
 		return "max(extended)", false
 	}

@@ -754,7 +754,7 @@ func (q *Query) resolveBestTable(tableSets [][]string) string {
 	}
 
 	if len(valid) == 0 {
-		// no single table works, use highest priority preferred table
+		// no single table works, use the highest priority preferred table
 		preferred := make([]string, 0, len(tableSets))
 
 		for _, tables := range tableSets {
@@ -1601,7 +1601,10 @@ func (q *Query) buildQuerySelect(req request.Request) (string, []any) {
 	args := make([]any, 0)
 
 	for _, metric := range req.Metrics {
-		expression, requiresSubquery := metric.Expression(q.primaryTable)
+		expression, requiresSubquery := metric.Expression(&metrics.MetricExpressionOptions{
+			Table:  q.primaryTable,
+			Sample: req.Options != nil && req.Options.Sample > 0,
+		})
 
 		if requiresSubquery {
 			// metric subqueries always select from the sessions table

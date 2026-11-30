@@ -26,7 +26,11 @@ func (m Bounces) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m Bounces) Expression(_ string) (string, bool) {
+func (m Bounces) Expression(options *MetricExpressionOptions) (string, bool) {
+	if options.Sample {
+		return "toUInt64(round(sum(is_bounce * sign) * any(_sample_factor)))", false
+	}
+
 	return "toUInt64(sum(is_bounce * sign))", false
 }
 

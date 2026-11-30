@@ -31,7 +31,7 @@ func (m BrowserVersion) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m BrowserVersion) Expression(_ string) (string, bool) {
+func (m BrowserVersion) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(browser_version)", false
 	}

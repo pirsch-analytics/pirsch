@@ -31,7 +31,7 @@ func (m ReferrerName) ColumnImported() string {
 }
 
 // Expression implements the Metic interface.
-func (m ReferrerName) Expression(_ string) (string, bool) {
+func (m ReferrerName) Expression(_ *MetricExpressionOptions) (string, bool) {
 	if m.Any {
 		return "any(referrer_name)", false
 	}

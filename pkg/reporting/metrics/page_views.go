@@ -1,6 +1,10 @@
 package metrics
 
-import "github.com/pirsch-analytics/pirsch/v7/pkg"
+import (
+	"fmt"
+
+	"github.com/pirsch-analytics/pirsch/v7/pkg"
+)
 
 // PageViews is a Metric.
 type PageViews struct {
@@ -29,16 +33,22 @@ func (m PageViews) ColumnImported() string {
 }
 
 // Expression implements the Metric interface.
-func (m PageViews) Expression(table string) (string, bool) {
+func (m PageViews) Expression(options *MetricExpressionOptions) (string, bool) {
 	if m.Max {
 		return "toUInt64(max(page_views))", false
 	}
 
-	if table == pkg.TableSessions {
-		return "toUInt64(sum(page_views * sign))", false
+	expression := "count(*)"
+
+	if options.Table == pkg.TableSessions {
+		expression = "sum(page_views * sign)"
 	}
 
-	return "toUInt64(count(*))", false
+	if options.Sample {
+		return fmt.Sprintf("toUInt64(round(%s * any(_sample_factor)))", expression), false
+	}
+
+	return fmt.Sprintf("toUInt64(%s)", expression), false
 }
 
 // ExpressionImported implements the Metric interface.
