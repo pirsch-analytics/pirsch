@@ -304,6 +304,12 @@ type Request struct {
 	// This should be set by a PipeStep.
 	CancelSession *model.Session
 
+	// LogRequest overwrites PipeOptions.LogRequest.
+	LogRequest Optional[bool]
+
+	// LogIP overwrites PipeOptions.LogIP.
+	LogIP Optional[bool]
+
 	cancelled bool
 }
 

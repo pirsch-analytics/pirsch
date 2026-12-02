@@ -155,8 +155,12 @@ func (p *Pipe) collect(bufferSize int, timeout time.Duration) func() {
 					return
 				}
 
-				if p.logRequest {
-					if !p.logIP {
+				logRequest, logRequestSet := request.LogRequest.Get()
+
+				if logRequestSet && logRequest || !logRequestSet && p.logRequest {
+					logIP, logIPSet := request.LogIP.Get()
+
+					if logIPSet && !logIP || !logIPSet && !p.logIP {
 						request.IP = ""
 					}
 

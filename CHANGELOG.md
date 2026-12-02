@@ -3,6 +3,7 @@
 ## 7.1.0
 
 * added log request setting to pipeline options
+* added log request setting to request options
 
 ## 7.0.13
 
