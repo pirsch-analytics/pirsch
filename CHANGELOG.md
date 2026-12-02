@@ -4,6 +4,7 @@
 
 * added log request setting to pipeline options
 * added log request setting to request options
+* improved fingerprinting method
 
 ## 7.0.13
 
