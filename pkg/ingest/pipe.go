@@ -16,16 +16,17 @@ import (
 // Pipe ingests requests into the system.
 // Requests are processed through configurable steps before they are stored.
 type Pipe struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	m        sync.RWMutex
-	stopped  bool
-	steps    []PipeStep
-	requests chan *Request
-	storage  db.Storage
-	logIP    bool
-	logger   *slog.Logger
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	m          sync.RWMutex
+	stopped    bool
+	steps      []PipeStep
+	requests   chan *Request
+	storage    db.Storage
+	logRequest bool
+	logIP      bool
+	logger     *slog.Logger
 }
 
 // NewPipe creates a new Pipe for the given PipeOptions.
@@ -33,13 +34,14 @@ func NewPipe(options PipeOptions) *Pipe {
 	options.validate()
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &Pipe{
-		ctx:      ctx,
-		cancel:   cancel,
-		steps:    make([]PipeStep, 0),
-		requests: make(chan *Request, options.RequestChannelBufferSize),
-		storage:  options.Storage,
-		logIP:    options.LogIP,
-		logger:   options.Logger,
+		ctx:        ctx,
+		cancel:     cancel,
+		steps:      make([]PipeStep, 0),
+		requests:   make(chan *Request, options.RequestChannelBufferSize),
+		storage:    options.Storage,
+		logRequest: options.LogRequest,
+		logIP:      options.LogIP,
+		logger:     options.Logger,
 	}
 
 	for range options.Worker {
@@ -153,30 +155,32 @@ func (p *Pipe) collect(bufferSize int, timeout time.Duration) func() {
 					return
 				}
 
-				if !p.logIP {
-					request.IP = ""
-				}
+				if p.logRequest {
+					if !p.logIP {
+						request.IP = ""
+					}
 
-				requests = append(requests, model.Request{
-					SiteID:      request.SiteID,
-					VisitorID:   request.VisitorID,
-					Time:        request.Time,
-					Hostname:    request.Hostname,
-					Path:        request.Path,
-					Query:       request.Query,
-					IP:          request.IP,
-					UserAgent:   request.UserAgent,
-					Headers:     request.Headers,
-					EventName:   request.EventName,
-					Referrer:    request.Referrer,
-					UTMSource:   request.UTMSource,
-					UTMMedium:   request.UTMMedium,
-					UTMCampaign: request.UTMCampaign,
-					UTMContent:  request.UTMContent,
-					UTMTerm:     request.UTMTerm,
-					Bot:         request.IsBot,
-					BotReason:   request.BotReason,
-				})
+					requests = append(requests, model.Request{
+						SiteID:      request.SiteID,
+						VisitorID:   request.VisitorID,
+						Time:        request.Time,
+						Hostname:    request.Hostname,
+						Path:        request.Path,
+						Query:       request.Query,
+						IP:          request.IP,
+						UserAgent:   request.UserAgent,
+						Headers:     request.Headers,
+						EventName:   request.EventName,
+						Referrer:    request.Referrer,
+						UTMSource:   request.UTMSource,
+						UTMMedium:   request.UTMMedium,
+						UTMCampaign: request.UTMCampaign,
+						UTMContent:  request.UTMContent,
+						UTMTerm:     request.UTMTerm,
+						Bot:         request.IsBot,
+						BotReason:   request.BotReason,
+					})
+				}
 
 				if !request.cancelled {
 					if request.CancelSession != nil {

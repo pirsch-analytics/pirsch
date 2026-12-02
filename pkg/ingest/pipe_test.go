@@ -19,7 +19,8 @@ func TestPipeSimple(t *testing.T) {
 	// create a storage mock and a basic pipeline with a fake step updating the session
 	storage := db.NewMock()
 	pipe := NewPipe(PipeOptions{
-		Storage: storage,
+		Storage:    storage,
+		LogRequest: true,
 	}).Use(&sessionStep{})
 
 	// process a sample request

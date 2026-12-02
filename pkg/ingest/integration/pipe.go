@@ -31,8 +31,9 @@ func newPipeline(t *testing.T, options pipelineOptions) (*ingest.Pipe, *db.Mock,
 	geoDB, _ := geo.NewGeo("", "", "")
 	assert.NoError(t, geoDB.UpdateFromFile("../../../test/GeoIP2-City-Test.mmdb"))
 	return ingest.NewPipe(ingest.PipeOptions{
-		Storage: s,
-		Worker:  options.worker,
+		Storage:    s,
+		Worker:     options.worker,
+		LogRequest: true,
 	}).Use(ip.NewIP(ip.DefaultHeaderParser, nil),
 		referrer.NewReferrer(referrer.Groups),
 		ua.NewUserAgent(),
