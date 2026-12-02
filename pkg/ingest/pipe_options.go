@@ -25,7 +25,11 @@ type PipeOptions struct {
 	// WorkerTimeout sets the maximum waiting time before the worker buffers are flushed.
 	WorkerTimeout time.Duration
 
+	// LogRequest will enable request logging if set to true, including the User-Agent, header, visitor ID, ...
+	LogRequest bool
+
 	// LogIP will log the request IP in the Storage if set to true.
+	// This option depends on LogRequest.
 	LogIP bool
 
 	// Logger is the logger for the Pipe.

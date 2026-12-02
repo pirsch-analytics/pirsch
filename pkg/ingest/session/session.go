@@ -26,6 +26,8 @@ type Session struct {
 }
 
 // NewSession returns a new Session for the given sipHash parameters, cache, and options.
+// The fpSalt is a global salt used for all sites to separate fingerprints between applications.
+// The salts to rotate fingerprints per site are passed using ingest.Request.
 func NewSession(fpKey0, fpKey1 uint64, fpSalt string, cache Cache, maxPageViews uint16) *Session {
 	return &Session{
 		fpKey0:       fpKey0,
@@ -40,29 +42,30 @@ func NewSession(fpKey0, fpKey1 uint64, fpSalt string, cache Cache, maxPageViews 
 // It sets the sessions for the visitor and updates it if required.
 func (s *Session) Step(request *ingest.Request) (bool, error) {
 	// set the visitor ID (fingerprint) first
-	request.VisitorID = s.fingerprint(request.UserAgent, request.IP, request.Time)
+	request.VisitorID = s.fingerprint(request.UserAgent, request.IP, request.Salt)
 
 	// get a lock and data for the session
 	m := s.cache.NewMutex(request.SiteID, request.VisitorID)
 	m.Lock()
-	maxAge := request.Time.Add(-sessionTimeout)
-	session := s.cache.Get(request.SiteID, request.VisitorID, maxAge)
+	session := s.getSession(request.SiteID, request.VisitorID, request.Time)
 
-	// if the maximum session age reaches yesterday, we also need to check for the previous day (different fingerprint)
-	if session == nil && maxAge.Day() != request.Time.Day() {
+	// the session might have been started before the salt has been rotated, so we also need to check the previous salt (different fingerprint)
+	if session == nil && request.PreviousSalt != "" && request.PreviousSalt != request.Salt {
 		// unlock and try again
 		m.Unlock()
-		fingerprintYesterday := s.fingerprint(request.UserAgent, request.IP, maxAge)
-		m = s.cache.NewMutex(request.SiteID, fingerprintYesterday)
+		fingerprintPrev := s.fingerprint(request.UserAgent, request.IP, request.PreviousSalt)
+		m = s.cache.NewMutex(request.SiteID, fingerprintPrev)
 		m.Lock()
-		session = s.cache.Get(request.SiteID, fingerprintYesterday, maxAge)
+		session = s.getSession(request.SiteID, fingerprintPrev, request.Time)
 
 		if session != nil {
-			if session.Start.Before(request.Time.Add(-sessionMaxAge)) {
-				session = nil
-			} else {
-				request.VisitorID = fingerprintYesterday
-			}
+			request.VisitorID = fingerprintPrev
+		} else {
+			// lock the current fingerprint again, as a new session will be created for it
+			m.Unlock()
+			m = s.cache.NewMutex(request.SiteID, request.VisitorID)
+			m.Lock()
+			session = s.getSession(request.SiteID, request.VisitorID, request.Time)
 		}
 	}
 
@@ -110,7 +113,7 @@ func (s *Session) Step(request *ingest.Request) (bool, error) {
 
 // VisitorID implements ingest.VisitorIDProvider.
 func (s *Session) VisitorID(request *ingest.Request) uint64 {
-	return s.fingerprint(request.UserAgent, request.IP, request.Time)
+	return s.fingerprint(request.UserAgent, request.IP, request.Salt)
 }
 
 func (s *Session) new(request *ingest.Request) *model.Session {
@@ -232,11 +235,21 @@ func (s *Session) referrerOrCampaignChanged(request *ingest.Request, session *mo
 		(request.UTMTerm != "" && request.UTMTerm != session.UTMTerm)
 }
 
-func (s *Session) fingerprint(ua, ip string, now time.Time) uint64 {
+func (s *Session) fingerprint(ua, ip, salt string) uint64 {
 	var sb strings.Builder
 	sb.WriteString(ua)
 	sb.WriteString(ip)
 	sb.WriteString(s.fpSalt)
-	sb.WriteString(now.Format("20060102"))
+	sb.WriteString(salt)
 	return siphash.Hash(s.fpKey0, s.fpKey1, []byte(sb.String()))
+}
+
+func (s *Session) getSession(siteID, visitorID uint64, now time.Time) *model.Session {
+	session := s.cache.Get(siteID, visitorID, now.Add(-sessionTimeout))
+
+	if session != nil && session.Start.Before(now.Add(-sessionMaxAge)) {
+		return nil
+	}
+
+	return session
 }

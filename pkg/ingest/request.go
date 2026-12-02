@@ -117,6 +117,15 @@ type Request struct {
 	// SiteID is the site ID.
 	SiteID uint64
 
+	// Salt is the current salt for the site used to generate the visitor ID (fingerprint).
+	// The caller is responsible for rotating it. Visitors cannot be recognized anymore after the salt has been rotated twice.
+	Salt string
+
+	// PreviousSalt is the salt for the site that was used before the last rotation.
+	// It's used to continue sessions that have been started before the salt has been rotated.
+	// It can be left empty.
+	PreviousSalt string
+
 	// VisitorID is the visitor ID for the request.
 	VisitorID uint64
 
@@ -303,6 +312,12 @@ type Request struct {
 	// CancelSession is the previous session state.
 	// This should be set by a PipeStep.
 	CancelSession *model.Session
+
+	// LogRequest overwrites PipeOptions.LogRequest.
+	LogRequest Optional[bool]
+
+	// LogIP overwrites PipeOptions.LogIP.
+	LogIP Optional[bool]
 
 	cancelled bool
 }

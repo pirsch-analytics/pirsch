@@ -1,5 +1,12 @@
 # Changelog
 
+## 7.1.0
+
+* added log request setting to pipeline options
+* added log request setting to request options
+* improved fingerprinting method
+* updated dependencies
+
 ## 7.0.13
 
 * fixed sampling

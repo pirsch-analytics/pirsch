@@ -489,44 +489,6 @@ func TestSessionTimeout(t *testing.T) {
 	})
 }
 
-func TestSessionMaxAge(t *testing.T) {
-	// create an in-memory cache and session step
-	cache := NewMemCache(client, 100)
-	s := NewSession(1, 2, "salt", cache, 100)
-
-	synctest.Test(t, func(t *testing.T) {
-		// make the first request at 23:45 UTC
-		sleepUntil(23, 45)
-		req, _ := newSampleRequest()
-		cancel, err := s.Step(req)
-		assert.False(t, cancel)
-		assert.NoError(t, err)
-
-		// manipulate start time
-		for k := range cache.sessions {
-			v := cache.sessions[k]
-			v.Start = v.Start.Add(-sessionMaxAge - time.Minute)
-			cache.sessions[k] = v
-		}
-
-		// wait and make a second request at 00:05 UTC
-		visitorID := req.Session.VisitorID
-		sessionID := req.Session.SessionID
-		time.Sleep(time.Minute * 20)
-		synctest.Wait()
-		req, _ = newSampleRequest()
-		cancel, err = s.Step(req)
-		assert.False(t, cancel)
-		assert.NoError(t, err)
-
-		// the request must have found the previous session
-		assert.NotNil(t, req.Session)
-		assert.Nil(t, req.CancelSession)
-		assert.NotEqual(t, visitorID, req.Session.VisitorID)
-		assert.NotEqual(t, sessionID, req.Session.SessionID)
-	})
-}
-
 func TestSessionUpdateSession(t *testing.T) {
 	// create an in-memory cache and session step
 	cache := NewMemCache(client, 100)
@@ -561,34 +523,228 @@ func TestSessionUpdateSession(t *testing.T) {
 	})
 }
 
-func TestSessionYesterday(t *testing.T) {
+func TestSessionPreviousSalt(t *testing.T) {
 	// create an in-memory cache and session step
 	cache := NewMemCache(client, 100)
 	s := NewSession(1, 2, "salt", cache, 100)
 
 	synctest.Test(t, func(t *testing.T) {
-		// make the first request at 23:45 UTC
-		sleepUntil(23, 45)
+		// make the first request
 		req, _ := newSampleRequest()
+		req.Salt = "salt-a"
 		cancel, err := s.Step(req)
 		assert.False(t, cancel)
 		assert.NoError(t, err)
-
-		// wait and make a second request at 00:05 UTC
 		visitorID := req.Session.VisitorID
 		sessionID := req.Session.SessionID
+
+		// rotate the salt, wait, and make a second request
 		time.Sleep(time.Minute * 20)
 		synctest.Wait()
 		req, _ = newSampleRequest()
+		req.Salt = "salt-b"
+		req.PreviousSalt = "salt-a"
 		cancel, err = s.Step(req)
 		assert.False(t, cancel)
 		assert.NoError(t, err)
 
-		// the request must have found the previous session
+		// the request must have continued the session using the previous salt
 		assert.NotNil(t, req.Session)
+		assert.NotNil(t, req.CancelSession)
+		assert.Equal(t, visitorID, req.VisitorID)
+		assert.Equal(t, visitorID, req.Session.VisitorID)
+		assert.Equal(t, sessionID, req.Session.SessionID)
+		assert.Len(t, cache.Sessions(), 1)
+
+		// rotate the salt again, the session must not be found anymore
+		time.Sleep(time.Minute * 5)
+		synctest.Wait()
+		req, _ = newSampleRequest()
+		req.Salt = "salt-c"
+		req.PreviousSalt = "salt-b"
+		cancel, err = s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		assert.NotNil(t, req.Session)
+		assert.Nil(t, req.CancelSession)
+		assert.NotEqual(t, visitorID, req.Session.VisitorID)
+		assert.NotEqual(t, sessionID, req.Session.SessionID)
+		assert.Equal(t, s.fingerprint(req.UserAgent, req.IP, "salt-c"), req.Session.VisitorID)
+		visitorID = req.Session.VisitorID
+		sessionID = req.Session.SessionID
+
+		// the new session must be continued using the current salt
+		time.Sleep(time.Minute * 5)
+		synctest.Wait()
+		req, _ = newSampleRequest()
+		req.Salt = "salt-c"
+		req.PreviousSalt = "salt-b"
+		cancel, err = s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
 		assert.NotNil(t, req.CancelSession)
 		assert.Equal(t, visitorID, req.Session.VisitorID)
 		assert.Equal(t, sessionID, req.Session.SessionID)
+	})
+}
+
+func TestSessionPreviousSaltTimeout(t *testing.T) {
+	// create an in-memory cache and session step
+	cache := NewMemCache(client, 100)
+	s := NewSession(1, 2, "salt", cache, 100)
+
+	synctest.Test(t, func(t *testing.T) {
+		// make the first request
+		req, _ := newSampleRequest()
+		req.Salt = "salt-a"
+		cancel, err := s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		sessionID := req.Session.SessionID
+
+		// rotate the salt and make a second request after the session timed out
+		time.Sleep(sessionTimeout + time.Minute)
+		synctest.Wait()
+		req, _ = newSampleRequest()
+		req.Salt = "salt-b"
+		req.PreviousSalt = "salt-a"
+		cancel, err = s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+
+		// the request must have created a new session using the current salt
+		assert.NotNil(t, req.Session)
+		assert.Nil(t, req.CancelSession)
+		assert.NotEqual(t, sessionID, req.Session.SessionID)
+		assert.Equal(t, s.fingerprint(req.UserAgent, req.IP, "salt-b"), req.Session.VisitorID)
+	})
+}
+
+func TestSessionMaxAge(t *testing.T) {
+	// create an in-memory cache and session step
+	cache := NewMemCache(client, 100)
+	s := NewSession(1, 2, "salt", cache, 100)
+
+	synctest.Test(t, func(t *testing.T) {
+		// make the first request
+		req, _ := newSampleRequest()
+		req.Salt = "salt-a"
+		cancel, err := s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		sessionID := req.Session.SessionID
+
+		// keep the session alive for almost 24 hours without rotating the salt
+		for range 49 {
+			time.Sleep(sessionTimeout - time.Minute)
+			synctest.Wait()
+			req, _ = newSampleRequest()
+			req.Salt = "salt-a"
+			cancel, err = s.Step(req)
+			assert.False(t, cancel)
+			assert.NoError(t, err)
+			assert.Equal(t, sessionID, req.Session.SessionID)
+		}
+
+		// the session must be reset once it's older than 24 hours, even though the salt has not been rotated
+		time.Sleep(sessionTimeout - time.Minute)
+		synctest.Wait()
+		req, _ = newSampleRequest()
+		req.Salt = "salt-a"
+		cancel, err = s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		assert.Nil(t, req.CancelSession)
+		assert.NotEqual(t, sessionID, req.Session.SessionID)
+	})
+}
+
+func TestSessionMaxAgePreviousSalt(t *testing.T) {
+	// create an in-memory cache and session step
+	cache := NewMemCache(client, 100)
+	s := NewSession(1, 2, "salt", cache, 100)
+
+	synctest.Test(t, func(t *testing.T) {
+		// make the first request
+		req, _ := newSampleRequest()
+		req.Salt = "salt-a"
+		cancel, err := s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		visitorID := req.Session.VisitorID
+		sessionID := req.Session.SessionID
+
+		// manipulate start time
+		for k := range cache.sessions {
+			v := cache.sessions[k]
+			v.Start = v.Start.Add(-sessionMaxAge - time.Minute)
+			cache.sessions[k] = v
+		}
+
+		// rotate the salt, wait, and make a second request
+		time.Sleep(time.Minute * 20)
+		synctest.Wait()
+		req, _ = newSampleRequest()
+		req.Salt = "salt-b"
+		req.PreviousSalt = "salt-a"
+		cancel, err = s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+
+		// the request must have created a new session using the current salt
+		assert.NotNil(t, req.Session)
+		assert.Nil(t, req.CancelSession)
+		assert.NotEqual(t, visitorID, req.Session.VisitorID)
+		assert.NotEqual(t, sessionID, req.Session.SessionID)
+		assert.Equal(t, s.fingerprint(req.UserAgent, req.IP, "salt-b"), req.Session.VisitorID)
+	})
+}
+
+func TestSessionSaltPerSite(t *testing.T) {
+	// create an in-memory cache and session step
+	cache := NewMemCache(client, 100)
+	s := NewSession(1, 2, "salt", cache, 100)
+
+	synctest.Test(t, func(t *testing.T) {
+		// make a request for two sites using different salts
+		reqA, _ := newSampleRequest()
+		reqA.SiteID = 1
+		reqA.Salt = "salt-a"
+		cancel, err := s.Step(reqA)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		reqB, _ := newSampleRequest()
+		reqB.SiteID = 2
+		reqB.Salt = "salt-b"
+		cancel, err = s.Step(reqB)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+
+		// the same visitor must have different visitor IDs for each site
+		assert.NotEqual(t, reqA.VisitorID, reqB.VisitorID)
+		assert.Equal(t, reqA.VisitorID, s.VisitorID(reqA))
+		assert.Equal(t, reqB.VisitorID, s.VisitorID(reqB))
+		assert.Len(t, cache.Sessions(), 2)
+
+		// rotating the salt for one site must not affect the other
+		time.Sleep(time.Minute * 5)
+		synctest.Wait()
+		sessionIDB := reqB.Session.SessionID
+		reqA, _ = newSampleRequest()
+		reqA.SiteID = 1
+		reqA.Salt = "salt-a2"
+		reqA.PreviousSalt = "salt-a"
+		_, err = s.Step(reqA)
+		assert.NoError(t, err)
+		reqB, _ = newSampleRequest()
+		reqB.SiteID = 2
+		reqB.Salt = "salt-b"
+		_, err = s.Step(reqB)
+		assert.NoError(t, err)
+		assert.NotNil(t, reqA.CancelSession)
+		assert.NotNil(t, reqB.CancelSession)
+		assert.Equal(t, sessionIDB, reqB.Session.SessionID)
+		assert.Len(t, cache.Sessions(), 2)
 	})
 }
 
@@ -663,16 +819,17 @@ func TestSessionOverwriteTime(t *testing.T) {
 func TestSessionFingerprint(t *testing.T) {
 	cache := NewMemCache(client, 100)
 	s := NewSession(1, 2, "salt", cache, 100)
-	now := time.Now().UTC()
-	fp1 := s.fingerprint("ua", "81.2.69.142", now)
-	fp2 := s.fingerprint("ua", "81.2.69.142", now)
-	fp3 := s.fingerprint("ua", "2001:9e8:d5d2:b00:ce0a:96e4:ae42:c935", now)
-	fp4 := s.fingerprint("ua2", "81.2.69.142", now)
-	fp5 := s.fingerprint("ua", "81.2.69.142", now.Add(time.Hour*25))
+	fp1 := s.fingerprint("ua", "81.2.69.142", "site-salt")
+	fp2 := s.fingerprint("ua", "81.2.69.142", "site-salt")
+	fp3 := s.fingerprint("ua", "2001:9e8:d5d2:b00:ce0a:96e4:ae42:c935", "site-salt")
+	fp4 := s.fingerprint("ua2", "81.2.69.142", "site-salt")
+	fp5 := s.fingerprint("ua", "81.2.69.142", "site-salt2")
+	fp6 := NewSession(1, 2, "other-salt", cache, 100).fingerprint("ua", "81.2.69.142", "site-salt")
 	assert.Equal(t, fp1, fp2)
 	assert.NotEqual(t, fp1, fp3)
 	assert.NotEqual(t, fp1, fp4)
 	assert.NotEqual(t, fp1, fp5)
+	assert.NotEqual(t, fp1, fp6)
 }
 
 func newSampleRequest() (*ingest.Request, time.Time) {
@@ -724,16 +881,4 @@ func getSessions(sessions map[string]model.Session) []model.Session {
 		return 0
 	})
 	return list
-}
-
-func sleepUntil(hour, minute int) {
-	now := time.Now().UTC()
-	next := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, time.UTC)
-
-	if !next.After(now) {
-		next = next.Add(24 * time.Hour)
-	}
-
-	time.Sleep(time.Until(next))
-	synctest.Wait()
 }
