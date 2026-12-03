@@ -46,7 +46,11 @@ func (s *Session) Step(request *ingest.Request) (bool, error) {
 
 	// get a lock and data for the session
 	m := s.cache.NewMutex(request.SiteID, request.VisitorID)
-	m.Lock()
+
+	if err := m.Lock(); err != nil {
+		return true, err
+	}
+
 	session := s.getSession(request.SiteID, request.VisitorID, request.Time)
 
 	// the session might have been started before the salt has been rotated, so we also need to check the previous salt (different fingerprint)
@@ -55,7 +59,11 @@ func (s *Session) Step(request *ingest.Request) (bool, error) {
 		m.Unlock()
 		fingerprintPrev := s.fingerprint(request.UserAgent, request.IP, request.PreviousSalt)
 		m = s.cache.NewMutex(request.SiteID, fingerprintPrev)
-		m.Lock()
+
+		if err := m.Lock(); err != nil {
+			return true, err
+		}
+
 		session = s.getSession(request.SiteID, fingerprintPrev, request.Time)
 
 		if session != nil {
@@ -64,7 +72,11 @@ func (s *Session) Step(request *ingest.Request) (bool, error) {
 			// lock the current fingerprint again, as a new session will be created for it
 			m.Unlock()
 			m = s.cache.NewMutex(request.SiteID, request.VisitorID)
-			m.Lock()
+
+			if err := m.Lock(); err != nil {
+				return true, err
+			}
+
 			session = s.getSession(request.SiteID, request.VisitorID, request.Time)
 		}
 	}

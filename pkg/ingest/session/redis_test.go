@@ -29,7 +29,7 @@ func TestRedisCache(t *testing.T) {
 	assert.Nil(t, session)
 }
 
-func TestRedisMutexNoPanic(t *testing.T) {
+func TestRedisMutexError(t *testing.T) {
 	cache := NewRedisCache(time.Second, nil, &redis.Options{
 		Addr:        "localhost:1",
 		DialTimeout: time.Millisecond * 10,
@@ -37,7 +37,7 @@ func TestRedisMutexNoPanic(t *testing.T) {
 	})
 	m := cache.NewMutex(1, 1)
 	assert.NotPanics(t, func() {
-		m.Lock()
+		assert.Error(t, m.Lock())
 		m.Unlock()
 	})
 }

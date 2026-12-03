@@ -2,11 +2,19 @@ package session
 
 import (
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/pirsch-analytics/pirsch/v7/pkg/model"
 )
+
+// Mutex locks a session.
+type Mutex interface {
+	// Lock acquires the lock or returns an error if it cannot be acquired.
+	Lock() error
+
+	// Unlock releases the lock.
+	Unlock()
+}
 
 // Cache is a session cache.
 type Cache interface {
@@ -20,7 +28,7 @@ type Cache interface {
 	Clear()
 
 	// NewMutex creates a new mutex for given client ID and fingerprint.
-	NewMutex(uint64, uint64) sync.Locker
+	NewMutex(uint64, uint64) Mutex
 }
 
 func getSessionKey(siteID, fingerprint uint64) string {

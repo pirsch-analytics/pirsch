@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.1.1
+
+* fixed failed session locks being dropped silently
+
 ## 7.1.0
 
 * added log request setting to pipeline options

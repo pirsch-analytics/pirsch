@@ -15,6 +15,21 @@ const (
 	lockShards         = 1024
 )
 
+type memMutex struct {
+	m sync.Mutex
+}
+
+// Lock implements the Mutex interface.
+func (m *memMutex) Lock() error {
+	m.m.Lock()
+	return nil
+}
+
+// Unlock implements the Mutex interface.
+func (m *memMutex) Unlock() {
+	m.m.Unlock()
+}
+
 // MemCache caches sessions in memory.
 // This does only make sense for non-distributed systems (tracking on a single machine/app).
 type MemCache struct {
@@ -22,7 +37,7 @@ type MemCache struct {
 	maxSessions int
 	client      db.Storage
 	m           sync.RWMutex
-	locks       [lockShards]sync.Mutex
+	locks       [lockShards]memMutex
 }
 
 // NewMemCache creates a new cache for a given client and maximum size.
@@ -74,7 +89,7 @@ func (cache *MemCache) Clear() {
 }
 
 // NewMutex implements the Cache interface.
-func (cache *MemCache) NewMutex(siteID, fingerprint uint64) sync.Locker {
+func (cache *MemCache) NewMutex(siteID, fingerprint uint64) Mutex {
 	h := siteID*0x9e3779b97f4a7c15 ^ fingerprint
 	h ^= h >> 33
 	h *= 0xff51afd7ed558ccd

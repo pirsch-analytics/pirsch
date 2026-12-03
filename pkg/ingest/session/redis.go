@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
-	"sync"
 	"time"
 
 	"github.com/go-redis/redis/v8"
@@ -15,34 +15,26 @@ import (
 	"github.com/pirsch-analytics/pirsch/v7/pkg/model"
 )
 
-// RedisCache caches sessions in Redis.
-type RedisCache struct {
-	maxAge time.Duration
-	rds    *redis.Client
-	rs     *redsync.Redsync
-	logger *slog.Logger
-}
-
 // RedisMutex wraps a Redis mutex.
-// Errors are logged instead of causing a panic, so that the request is processed without a lock rather than being dropped.
+// An error is returned if the lock cannot be acquired, as processing the session without a lock corrupts it.
 type RedisMutex struct {
 	m      *redsync.Mutex
 	logger *slog.Logger
 	locked bool
 }
 
-// Lock implements the sync.Locker interface.
-func (m *RedisMutex) Lock() {
+// Lock implements the Mutex interface.
+func (m *RedisMutex) Lock() error {
 	if err := m.m.Lock(); err != nil {
 		m.locked = false
-		m.logger.Warn("error acquiring session lock, continuing without lock", "err", err)
-		return
+		return fmt.Errorf("error acquiring session lock: %w", err)
 	}
 
 	m.locked = true
+	return nil
 }
 
-// Unlock implements the sync.Locker interface.
+// Unlock implements the Mutex interface.
 func (m *RedisMutex) Unlock() {
 	if !m.locked {
 		return
@@ -53,6 +45,14 @@ func (m *RedisMutex) Unlock() {
 	if _, err := m.m.Unlock(); err != nil {
 		m.logger.Warn("error releasing session lock", "err", err)
 	}
+}
+
+// RedisCache caches sessions in Redis.
+type RedisCache struct {
+	maxAge time.Duration
+	rds    *redis.Client
+	rs     *redsync.Redsync
+	logger *slog.Logger
 }
 
 // NewRedisCache creates a new cache for a given maximum age and redis connection.
@@ -109,7 +109,7 @@ func (cache *RedisCache) Clear() {
 }
 
 // NewMutex implements the Cache interface.
-func (cache *RedisCache) NewMutex(siteID, fingerprint uint64) sync.Locker {
+func (cache *RedisCache) NewMutex(siteID, fingerprint uint64) Mutex {
 	return &RedisMutex{
 		m:      cache.rs.NewMutex(getSessionKey(siteID, fingerprint) + "_lock"),
 		logger: cache.logger,
