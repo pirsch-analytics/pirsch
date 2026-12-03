@@ -20,19 +20,19 @@ func NewUTM() *UTM {
 func (u *UTM) Step(request *ingest.Request) (bool, error) {
 	query := request.Request.URL.Query()
 	request.UTMSource = strings.TrimSpace(query.Get("utm_source"))
-	request.UTMMedium = u.medium(request.Request, request.ReferrerName)
+	request.UTMMedium, request.ClickID = u.medium(request.Request, request.ReferrerName)
 	request.UTMCampaign = strings.TrimSpace(query.Get("utm_campaign"))
 	request.UTMContent = strings.TrimSpace(query.Get("utm_content"))
 	request.UTMTerm = strings.TrimSpace(query.Get("utm_term"))
 	return false, nil
 }
 
-func (u *UTM) medium(r *http.Request, referrerName string) string {
+func (u *UTM) medium(r *http.Request, referrerName string) (string, string) {
 	query := r.URL.Query()
 	medium := strings.TrimSpace(query.Get("utm_medium"))
 
 	if medium != "" {
-		return medium
+		return medium, ""
 	}
 
 	if referrerName == "Google" && query.Get("gclid") != "" {
@@ -41,5 +41,5 @@ func (u *UTM) medium(r *http.Request, referrerName string) string {
 		medium = "(msclkid)"
 	}
 
-	return medium
+	return medium, medium
 }

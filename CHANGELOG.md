@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.1.2
+
+* fixed missing (gclid) and (msclkid) values for UTM medium
+* fixed paid channel classification
+
 ## 7.1.1
 
 * fixed failed session locks being dropped silently
