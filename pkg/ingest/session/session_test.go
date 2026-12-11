@@ -459,6 +459,52 @@ func TestSessionReferrerHostname(t *testing.T) {
 	})
 }
 
+func TestSessionReferrerNameFromUTMSource(t *testing.T) {
+	cache := NewMemCache(client, 100)
+	s := NewSession(1, 2, "salt", cache, 100)
+
+	synctest.Test(t, func(t *testing.T) {
+		// enter from Google with UTM parameters
+		req, _ := newSampleRequest()
+		req.UTMSource = "google"
+		cancel, err := s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		sessionID := req.Session.SessionID
+		assert.Equal(t, "Google", req.Session.ReferrerName)
+
+		// navigate to another page of the site with the UTM parameters passed along,
+		// the referrer has been removed (own site), so the referrer name is set from utm_source
+		time.Sleep(time.Second * 23)
+		synctest.Wait()
+		req, _ = newSampleRequest()
+		req.Referrer = ""
+		req.ReferrerName = "google"
+		req.ReferrerIcon = ""
+		req.UTMSource = "google"
+		cancel, err = s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		assert.Equal(t, sessionID, req.Session.SessionID)
+		assert.Equal(t, "https://google.com", req.Session.Referrer)
+		assert.Equal(t, "Google", req.Session.ReferrerName)
+
+		// a different utm_source still starts a new session
+		time.Sleep(time.Second * 23)
+		synctest.Wait()
+		req, _ = newSampleRequest()
+		req.Referrer = ""
+		req.ReferrerName = "newsletter"
+		req.ReferrerIcon = ""
+		req.UTMSource = "newsletter"
+		cancel, err = s.Step(req)
+		assert.False(t, cancel)
+		assert.NoError(t, err)
+		assert.NotEqual(t, sessionID, req.Session.SessionID)
+		assert.Equal(t, "newsletter", req.Session.ReferrerName)
+	})
+}
+
 func TestSessionTimeout(t *testing.T) {
 	// create an in-memory cache and session step
 	cache := NewMemCache(client, 100)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.1.3
+
+* fixed resetting sessions when UTM source is passed between internal domains
+
 ## 7.1.2
 
 * fixed missing (gclid) and (msclkid) values for UTM medium

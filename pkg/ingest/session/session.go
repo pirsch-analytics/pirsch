@@ -235,8 +235,15 @@ func (s *Session) update(request *ingest.Request, session *model.Session) {
 }
 
 func (s *Session) referrerOrCampaignChanged(request *ingest.Request, session *model.Session) bool {
-	if request.Referrer != "" && request.Referrer != session.Referrer ||
-		request.ReferrerName != "" && request.ReferrerName != session.ReferrerName {
+	if request.Referrer != "" && request.Referrer != session.Referrer {
+		return true
+	}
+
+	// The referrer name is derived from utm_source if there is no referrer (e.g. because it is the site itself).
+	// In that case, the UTM source is compared below, as UTM parameters are often passed along to subsequent pages.
+	nameFromUTMSource := request.Referrer == "" && request.UTMSource != "" && strings.EqualFold(request.ReferrerName, request.UTMSource)
+
+	if !nameFromUTMSource && request.ReferrerName != "" && request.ReferrerName != session.ReferrerName {
 		return true
 	}
 
