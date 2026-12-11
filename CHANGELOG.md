@@ -3,6 +3,7 @@
 ## 7.1.3
 
 * fixed resetting sessions when UTM source is passed between internal domains
+* updated dependencies
 
 ## 7.1.2
 
