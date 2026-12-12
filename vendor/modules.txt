@@ -52,7 +52,7 @@ github.com/go-redis/redis/v8/internal/util
 github.com/go-redsync/redsync/v4
 github.com/go-redsync/redsync/v4/redis
 github.com/go-redsync/redsync/v4/redis/goredis/v8
-# github.com/gocarina/gocsv v0.0.0-20261129215959-9e826906d645
+# github.com/gocarina/gocsv v0.0.0-20261212092715-ee271c693d01
 ## explicit; go 1.13
 github.com/gocarina/gocsv
 # github.com/google/uuid v1.6.0
@@ -69,7 +69,7 @@ github.com/klauspost/compress/internal/regmask
 github.com/klauspost/compress/internal/snapref
 github.com/klauspost/compress/zstd
 github.com/klauspost/compress/zstd/internal/xxhash
-# github.com/mattn/go-sqlite3 v1.14.53
+# github.com/mattn/go-sqlite3 v1.14.54
 ## explicit; go 1.21
 github.com/mattn/go-sqlite3
 # github.com/oschwald/maxminddb-golang v1.13.1

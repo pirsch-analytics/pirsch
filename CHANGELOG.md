@@ -4,6 +4,7 @@
 
 * fall back to the Android package name if the app name could not be resolved for the referrer
 * fall back to the referrer name if the referrer is empty
+* updated dependencies
 
 ## 7.1.3
 
