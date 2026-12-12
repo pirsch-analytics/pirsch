@@ -216,6 +216,6 @@ func TestReferrerAndroidApp(t *testing.T) {
 	assert.False(t, cancel)
 	assert.NoError(t, err)
 	assert.Equal(t, androidAppPrefix+"does-not-exist", req.Referrer)
-	assert.Empty(t, req.ReferrerName)
+	assert.Equal(t, "does-not-exist", req.ReferrerName) // fall back to package name
 	assert.Empty(t, req.ReferrerIcon)
 }

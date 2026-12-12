@@ -1,6 +1,8 @@
 package dimensions
 
 import (
+	"fmt"
+
 	"github.com/pirsch-analytics/pirsch/v7/pkg"
 )
 
@@ -31,12 +33,12 @@ func (d Referrer) ColumnImported() string {
 }
 
 // Expression implements the Dimension interface.
-func (d Referrer) Expression(_ *DimensionExpressionOptions) string {
+func (d Referrer) Expression(options *DimensionExpressionOptions) string {
 	if d.Any {
-		return "any(referrer)"
+		return fmt.Sprintf("any(%s)", d.referrerExpression(options.Table))
 	}
 
-	return ""
+	return d.referrerExpression(options.Table)
 }
 
 // ExpressionImported implements the Dimension interface.
@@ -57,4 +59,15 @@ func (d Referrer) ScanType() any {
 // String implements the Dimension interface.
 func (d Referrer) String() string {
 	return "referrer"
+}
+
+func (d Referrer) referrerExpression(table string) string {
+	referrer, referrerName := "referrer", "referrer_name"
+
+	if table != "" {
+		referrer = fmt.Sprintf(`"%s"."referrer"`, table)
+		referrerName = fmt.Sprintf(`"%s"."referrer_name"`, table)
+	}
+
+	return fmt.Sprintf("if(%s = '', %s, %s)", referrer, referrerName, referrer)
 }

@@ -2020,6 +2020,12 @@ func (q *Query) buildQueryWhereColumn(table string, filter request.Filter) (stri
 		return q.buildQueryWhereEventMetaColumn(table, d.Path), nil
 	case dimensions.EventMetaKey:
 		return q.buildQualifiedColumn(table, "meta_data"), nil
+	case dimensions.Referrer:
+		if q.importedTable != "" && table == q.importedTable {
+			return q.buildQualifiedColumn(table, d.Column(table)), nil
+		}
+
+		return d.Expression(&dimensions.DimensionExpressionOptions{Table: table}), nil
 	default:
 		return q.buildQualifiedColumn(table, d.Column(table)), nil
 	}

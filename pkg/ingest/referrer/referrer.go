@@ -47,6 +47,12 @@ func (r *Referrer) Step(request *ingest.Request) (bool, error) {
 
 	if strings.HasPrefix(strings.ToLower(referrer), androidAppPrefix) {
 		name, icon := androidAppCache.get(referrer)
+
+		// fall back to the package name if the app name could not be resolved
+		if name == "" {
+			name = strings.TrimSuffix(referrer[len(androidAppPrefix):], "/")
+		}
+
 		request.Referrer = util.Shorten(referrer, 200)
 		request.ReferrerName = util.Shorten(name, 200)
 		request.ReferrerIcon = util.Shorten(icon, 2000)
@@ -93,6 +99,7 @@ func (r *Referrer) Step(request *ingest.Request) (bool, error) {
 	}
 
 	if r.isIP(hostname) {
+		r.unset(request)
 		return false, nil
 	}
 

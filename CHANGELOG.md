@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.1.4
+
+* fall back to the Android package name if the app name could not be resolved for the referrer
+* fall back to the referrer name if the referrer is empty
+
 ## 7.1.3
 
 * fixed resetting sessions when UTM source is passed between internal domains

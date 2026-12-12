@@ -39,6 +39,9 @@ type Dimension interface {
 
 // DimensionExpressionOptions are the options for the Dimension.Expression.
 type DimensionExpressionOptions struct {
+	// Table is the table for the Dimension.Expression.
+	Table string
+
 	// Timezone is the timezone.
 	Timezone *time.Location
 
