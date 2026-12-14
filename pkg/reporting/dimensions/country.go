@@ -54,6 +54,11 @@ func (d Country) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d Country) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Country) String() string {
 	return "country"

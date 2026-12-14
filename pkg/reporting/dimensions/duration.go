@@ -47,6 +47,11 @@ func (d Duration) ScanType() any {
 	return new(uint32)
 }
 
+// Numeric implements the Dimension interface.
+func (d Duration) Numeric() bool {
+	return true
+}
+
 // String implements the Dimension interface.
 func (d Duration) String() string {
 	return "duration_seconds"

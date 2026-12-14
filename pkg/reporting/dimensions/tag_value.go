@@ -59,6 +59,11 @@ func (d TagValue) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d TagValue) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d TagValue) String() string {
 	return "tag_value"

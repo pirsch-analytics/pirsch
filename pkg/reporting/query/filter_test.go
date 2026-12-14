@@ -380,3 +380,84 @@ func TestQueryFilterAnyDimensions(t *testing.T) {
 	assert.Len(t, r.Results, 1)
 	assert.Equal(t, "Contact Button", r.Results[0].DimensionValues[0])
 }
+
+func TestQueryBuildQueryFilterComparison(t *testing.T) {
+	q := NewQuery(client)
+	where, args := q.buildQueryFilter(pkg.TableSessions, request.Filter{
+		Operator:  request.OperatorGreaterOrEqual,
+		Dimension: dimensions.PageViews{},
+		Values:    []any{float64(5)},
+	})
+	assert.Equal(t, `"session_v7"."page_views" >= ?`, where)
+	assert.Equal(t, []any{uint64(5)}, args)
+
+	where, args = q.buildQueryFilter(pkg.TableSessions, request.Filter{
+		Operator:  request.OperatorLess,
+		Dimension: dimensions.Duration{},
+		Values:    []any{10, "60"},
+	})
+	assert.Equal(t, `"session_v7"."duration_seconds" < ? OR "session_v7"."duration_seconds" < ?`, where)
+	assert.Equal(t, []any{uint64(10), uint64(60)}, args)
+
+	where, args = q.buildQueryFilter(pkg.TableSessions, request.Filter{
+		Dimension: dimensions.Bounced{},
+		Values:    []any{true},
+	})
+	assert.Equal(t, `"session_v7"."is_bounce" = ?`, where)
+	assert.Equal(t, []any{uint64(1)}, args)
+}
+
+func TestQueryFilterSessionMetrics(t *testing.T) {
+	loadTestData(t, []string{
+		"simple bounced + event (non-interactive)",
+		"simple",
+		"three page views + event",
+		"referrer reset",
+	})
+	from := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	period := request.Period{
+		From: from,
+		To:   from.AddDate(0, 0, 30),
+	}
+	tests := []struct {
+		name     string
+		filter   []request.Filter
+		visitors uint64
+		sessions uint64
+		views    uint64
+	}{
+		{"page views = 1", []request.Filter{{Dimension: dimensions.PageViews{}, Values: []any{1}}}, 2, 3, 3},
+		{"page views >= 2", []request.Filter{{Operator: request.OperatorGreaterOrEqual, Dimension: dimensions.PageViews{}, Values: []any{2}}}, 2, 2, 5},
+		{"page views < 3", []request.Filter{{Operator: request.OperatorLess, Dimension: dimensions.PageViews{}, Values: []any{3}}}, 3, 4, 5},
+		{"bounced", []request.Filter{{Dimension: dimensions.Bounced{}, Values: []any{true}}}, 2, 3, 3},
+		{"not bounced", []request.Filter{{Dimension: dimensions.Bounced{}, Values: []any{0}}}, 2, 2, 5},
+		{"duration > 200", []request.Filter{{Operator: request.OperatorGreater, Dimension: dimensions.Duration{}, Values: []any{200}}}, 1, 1, 2},
+		{"0 < duration <= 180", []request.Filter{
+			{Operator: request.OperatorGreater, Dimension: dimensions.Duration{}, Values: []any{0}},
+			{Operator: request.OperatorLessOrEqual, Dimension: dimensions.Duration{}, Values: []any{180}},
+		}, 1, 1, 3},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			req := request.Request{
+				SiteID:  1,
+				Period:  period,
+				Metrics: []metrics.Metric{metrics.Visitors{}, metrics.Sessions{}},
+				Filter:  test.filter,
+			}
+			assert.Empty(t, req.Validate())
+			r := NewQuery(client).Run(req)
+			assert.Empty(t, r.Meta.Errors)
+			assert.Len(t, r.Results, 1)
+			assert.Equal(t, []any{test.visitors, test.sessions}, r.Results[0].MetricValues)
+
+			// page views are stored in a different table and use a subquery for the filter
+			req.Metrics = []metrics.Metric{metrics.PageViews{}}
+			r = NewQuery(client).Run(req)
+			assert.Empty(t, r.Meta.Errors)
+			assert.Len(t, r.Results, 1)
+			assert.Equal(t, []any{test.views}, r.Results[0].MetricValues)
+		})
+	}
+}

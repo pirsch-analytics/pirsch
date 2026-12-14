@@ -55,6 +55,11 @@ func (d Weekday) ScanType() any {
 	return new(uint8)
 }
 
+// Numeric implements the Dimension interface.
+func (d Weekday) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Weekday) String() string {
 	return "weekday"

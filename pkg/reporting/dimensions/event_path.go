@@ -52,6 +52,11 @@ func (d EventPath) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d EventPath) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d EventPath) String() string {
 	return "event_path"

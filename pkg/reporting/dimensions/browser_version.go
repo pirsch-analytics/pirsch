@@ -47,6 +47,11 @@ func (d BrowserVersion) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d BrowserVersion) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d BrowserVersion) String() string {
 	return "browser_version"

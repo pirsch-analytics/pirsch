@@ -55,6 +55,11 @@ func (d EventMetaKey) ScanType() any {
 	return new([]string)
 }
 
+// Numeric implements the Dimension interface.
+func (d EventMetaKey) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d EventMetaKey) String() string {
 	return "event_meta_key"

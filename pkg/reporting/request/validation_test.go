@@ -90,3 +90,16 @@ func TestValidateImportedStatistics(t *testing.T) {
 	})
 	assert.NoError(t, err)
 }
+
+func TestValidateFilterOperator(t *testing.T) {
+	assert.Empty(t, validateFilterValues(Filter{Operator: OperatorGreater, Dimension: dimensions.PageViews{}, Values: []any{5}}))
+	assert.Empty(t, validateFilterValues(Filter{Operator: OperatorLessOrEqual, Dimension: dimensions.Duration{}, Values: []any{float64(60), "120"}}))
+	assert.Empty(t, validateFilterValues(Filter{Dimension: dimensions.Bounced{}, Values: []any{true, false, 0, 1, "true"}}))
+	assert.Len(t, validateFilterValues(Filter{Operator: OperatorGreater, Dimension: dimensions.Path{}, Values: []any{"/"}}), 1)
+	assert.Len(t, validateFilterValues(Filter{Operator: OperatorContains, Dimension: dimensions.PageViews{}, Values: []any{1}}), 1)
+	assert.Len(t, validateFilterValues(Filter{Operator: OperatorGreater, Dimension: dimensions.Bounced{}, Values: []any{0}}), 1)
+	assert.Len(t, validateFilterValues(Filter{Dimension: dimensions.Bounced{}, Values: []any{2}}), 1)
+	assert.Len(t, validateFilterValues(Filter{Dimension: dimensions.PageViews{}, Values: []any{-1}}), 1)
+	assert.Len(t, validateFilterValues(Filter{Dimension: dimensions.Duration{}, Values: []any{1.5}}), 1)
+	assert.Len(t, validateFilterValues(Filter{Dimension: dimensions.Duration{}, Values: []any{"abc"}}), 1)
+}

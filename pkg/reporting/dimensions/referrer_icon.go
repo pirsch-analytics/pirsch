@@ -47,6 +47,11 @@ func (d ReferrerIcon) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d ReferrerIcon) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d ReferrerIcon) String() string {
 	return "referrer_icon"

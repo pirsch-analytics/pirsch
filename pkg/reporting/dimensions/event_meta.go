@@ -141,6 +141,11 @@ func (d EventMeta) Select(path string) string {
 	}
 }
 
+// Numeric implements the Dimension interface.
+func (d EventMeta) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d EventMeta) String() string {
 	return "event_meta"

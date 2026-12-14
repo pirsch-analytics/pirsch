@@ -33,6 +33,9 @@ type Dimension interface {
 	// ScanType returns a pointer to the type the value for this Dimension scans into.
 	ScanType() any
 
+	// Numeric returns true if the Dimension is a number that can be filtered using comparison operators.
+	Numeric() bool
+
 	// String implements the fmt.Stringer interface.
 	String() string
 }

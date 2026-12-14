@@ -48,6 +48,11 @@ func (d Tags) ScanType() any {
 	return new(map[string]string)
 }
 
+// Numeric implements the Dimension interface.
+func (d Tags) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Tags) String() string {
 	return "tags"

@@ -1953,6 +1953,24 @@ func (q *Query) buildQueryFilterColumn(table string, filter request.Filter) (str
 			filter.Values = values
 		}
 
+		if filter.Dimension.Numeric() {
+			// numeric values are normalized (e.g. bounced true/false to 1/0), invalid values are rejected by the validation
+			if values, err := filter.NumericValues(); err == nil {
+				filter.Values = values
+			}
+		}
+
+		if comparison := q.buildQueryFilterComparison(filter.Operator); comparison != "" {
+			group := make([]string, 0, len(filter.Values))
+
+			for range filter.Values {
+				group = append(group, fmt.Sprintf("%s %s ?", expression, comparison))
+			}
+
+			args = append(args, filter.Values...)
+			return strings.Join(group, " OR "), args
+		}
+
 		switch filter.Operator {
 		case request.OperatorIsNot:
 			if len(filter.Values) > 1 {
@@ -2007,6 +2025,21 @@ func (q *Query) buildQueryFilterColumn(table string, filter request.Filter) (str
 			args = append(args, filter.Values...)
 			return fmt.Sprintf("%s = ?", expression), args
 		}
+	}
+}
+
+func (q *Query) buildQueryFilterComparison(operator request.Operator) string {
+	switch operator {
+	case request.OperatorGreater:
+		return ">"
+	case request.OperatorGreaterOrEqual:
+		return ">="
+	case request.OperatorLess:
+		return "<"
+	case request.OperatorLessOrEqual:
+		return "<="
+	default:
+		return ""
 	}
 }
 

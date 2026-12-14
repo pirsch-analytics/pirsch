@@ -47,6 +47,11 @@ func (d EntryTitle) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d EntryTitle) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d EntryTitle) String() string {
 	return "event_title"

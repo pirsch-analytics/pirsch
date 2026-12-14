@@ -47,6 +47,11 @@ func (d VisitorID) ScanType() any {
 	return new(uint64)
 }
 
+// Numeric implements the Dimension interface.
+func (d VisitorID) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d VisitorID) String() string {
 	return "visitor_id"

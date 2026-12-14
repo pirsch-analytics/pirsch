@@ -47,6 +47,11 @@ func (d UTMMedium) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d UTMMedium) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d UTMMedium) String() string {
 	return "utm_medium"

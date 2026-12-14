@@ -47,6 +47,11 @@ func (d Hostname) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d Hostname) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Hostname) String() string {
 	return "hostname"

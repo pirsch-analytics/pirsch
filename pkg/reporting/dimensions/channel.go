@@ -47,6 +47,11 @@ func (d Channel) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d Channel) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Channel) String() string {
 	return "channel"

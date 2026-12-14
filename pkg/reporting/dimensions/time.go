@@ -54,6 +54,11 @@ func (d Time) ScanType() any {
 	return new(time.Time)
 }
 
+// Numeric implements the Dimension interface.
+func (d Time) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Time) String() string {
 	return "time"

@@ -47,6 +47,11 @@ func (d UTMContent) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d UTMContent) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d UTMContent) String() string {
 	return "utm_content"

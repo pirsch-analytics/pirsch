@@ -54,6 +54,11 @@ func (d Month) ScanType() any {
 	return new(time.Time)
 }
 
+// Numeric implements the Dimension interface.
+func (d Month) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Month) String() string {
 	return "month"

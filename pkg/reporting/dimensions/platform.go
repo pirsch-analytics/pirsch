@@ -47,6 +47,11 @@ func (d Platform) ScanType() any {
 	return new(int8)
 }
 
+// Numeric implements the Dimension interface.
+func (d Platform) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Platform) String() string {
 	return "platform"

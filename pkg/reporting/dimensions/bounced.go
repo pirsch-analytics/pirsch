@@ -47,6 +47,11 @@ func (d Bounced) ScanType() any {
 	return new(bool)
 }
 
+// Numeric implements the Dimension interface.
+func (d Bounced) Numeric() bool {
+	return true
+}
+
 // String implements the Dimension interface.
 func (d Bounced) String() string {
 	return "bounced"

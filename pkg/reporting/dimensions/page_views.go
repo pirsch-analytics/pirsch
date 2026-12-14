@@ -47,6 +47,11 @@ func (d PageViews) ScanType() any {
 	return new(uint16)
 }
 
+// Numeric implements the Dimension interface.
+func (d PageViews) Numeric() bool {
+	return true
+}
+
 // String implements the Dimension interface.
 func (d PageViews) String() string {
 	return "page_views"

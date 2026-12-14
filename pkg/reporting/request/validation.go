@@ -79,8 +79,37 @@ func validateFilterValues(filter Filter) []error {
 		}
 	}
 
+	if filter.Dimension != nil {
+		errs = append(errs, validateFilterOperator(filter)...)
+	}
+
 	for _, f := range filter.Filter {
 		errs = append(errs, validateFilterValues(f)...)
+	}
+
+	return errs
+}
+
+func validateFilterOperator(filter Filter) []error {
+	errs := make([]error, 0)
+
+	if filter.Dimension.Numeric() {
+		switch filter.Operator {
+		case OperatorContains, OperatorContainsNot, OperatorMatches, OperatorMatchesNot:
+			errs = append(errs, fmt.Errorf("operator %d is not supported for numeric dimension '%s'", filter.Operator, filter.Dimension.String()))
+		default:
+			// do nothing
+		}
+
+		if _, ok := filter.Dimension.(dimensions.Bounced); ok && filter.Operator.IsComparison() {
+			errs = append(errs, fmt.Errorf("comparison operators are not supported for dimension '%s'", filter.Dimension.String()))
+		}
+
+		if _, err := filter.NumericValues(); err != nil {
+			errs = append(errs, err)
+		}
+	} else if filter.Operator.IsComparison() {
+		errs = append(errs, fmt.Errorf("comparison operators are only supported for numeric dimensions, not '%s'", filter.Dimension.String()))
 	}
 
 	return errs

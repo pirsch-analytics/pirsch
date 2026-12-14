@@ -85,6 +85,11 @@ func (d EventMetaValue) Select(path string) string {
 	}
 }
 
+// Numeric implements the Dimension interface.
+func (d EventMetaValue) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d EventMetaValue) String() string {
 	return "event_meta_value"

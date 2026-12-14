@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.2.0
+
+* added new operators for numeric filters (greater, greater or equal, less, less or equal)
+* added new filters for the number of page views, bounced, and session duration
+
 ## 7.1.4
 
 * fall back to the Android package name if the app name could not be resolved for the referrer

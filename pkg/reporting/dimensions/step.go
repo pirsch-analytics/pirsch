@@ -49,6 +49,11 @@ func (d Step) ScanType() any {
 	return nil
 }
 
+// Numeric implements the Dimension interface.
+func (d Step) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Step) String() string {
 	return "step"

@@ -47,6 +47,11 @@ func (d ScreenClass) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d ScreenClass) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d ScreenClass) String() string {
 	return "screen_class"

@@ -47,6 +47,11 @@ func (d Language) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d Language) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Language) String() string {
 	return "language"

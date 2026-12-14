@@ -47,6 +47,11 @@ func (d OS) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d OS) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d OS) String() string {
 	return "os"

@@ -51,6 +51,11 @@ func (d Title) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d Title) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d Title) String() string {
 	return "title"

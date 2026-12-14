@@ -47,6 +47,11 @@ func (d ExitPath) ScanType() any {
 	return new(string)
 }
 
+// Numeric implements the Dimension interface.
+func (d ExitPath) Numeric() bool {
+	return false
+}
+
 // String implements the Dimension interface.
 func (d ExitPath) String() string {
 	return "exit_path"
