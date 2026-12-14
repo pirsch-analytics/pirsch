@@ -1,6 +1,6 @@
-.PHONY: test deps fix lint referrer referrer_blacklist ua browser
+.PHONY: test deps fix lint referrer referrer_blacklist ua browser apple_private_relay
 
-all: deps referrer referrer_blacklist ua browser test
+all: deps referrer referrer_blacklist ua browser apple_private_relay test
 
 test:
 	CGO_ENABLED=1 go test -cover -race -p 1 github.com/pirsch-analytics/pirsch/v7/pkg/...
@@ -29,3 +29,6 @@ ua:
 
 browser:
 	go run scripts/update_browser_blacklist/update_browser_blacklist.go
+
+apple_private_relay:
+	go run scripts/update_apple_private_relay/update_apple_private_relay.go

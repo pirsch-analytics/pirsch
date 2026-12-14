@@ -6,6 +6,7 @@ import (
 
 // BotFilter filters bot requests based on their IP addresses.
 // This step operates on the ingest.Request IP, which must be set before this step is run.
+// IP addresses on the default whitelist (like Apple Private Relay) are never filtered.
 type BotFilter struct {
 	filter []Filter
 }
@@ -23,7 +24,7 @@ func NewBotFilter(filter []Filter) *BotFilter {
 
 // Step implements the ingest.PipeStep interface.
 func (f *BotFilter) Step(request *ingest.Request) (bool, error) {
-	if request.DisableBotFilter {
+	if request.DisableBotFilter || len(f.filter) == 0 || isDefaultWhitelisted(request.IP) {
 		return false, nil
 	}
 
