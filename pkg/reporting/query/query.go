@@ -1398,7 +1398,7 @@ func (q *Query) buildQueryImported(req request.Request) (string, []any) {
 	query.WriteString(fmt.Sprintf(`SELECT %s FROM "%s" `, strings.Join(fields, ", "), q.importedTable))
 	query.WriteString(whereQuery)
 	args = append(args, whereArgs...)
-	args = append(args, q.writeQueryFilters(&query, q.importedTable, q.primaryFilter)...)
+	args = append(args, q.writeQueryFilters(req, &query, q.importedTable, q.primaryFilter)...)
 	groupBy := make([]string, 0, len(req.Dimensions))
 
 	for _, d := range req.Dimensions {
@@ -1677,7 +1677,7 @@ func (q *Query) buildQueryWhere(req request.Request) (string, []any) {
 	whereQuery, whereArgs := q.buildQueryWhereSiteAndPeriod(req.SiteID, req.Period, q.primaryTable, false)
 	query.WriteString(whereQuery)
 	args = append(args, whereArgs...)
-	args = append(args, q.writeQueryFilters(&query, q.primaryTable, q.primaryFilter)...)
+	args = append(args, q.writeQueryFilters(req, &query, q.primaryTable, q.primaryFilter)...)
 
 	if len(q.subqueryFilter) > 0 {
 		byTable := make(map[string][]classifiedFilter)
@@ -1698,7 +1698,7 @@ func (q *Query) buildQueryWhere(req request.Request) (string, []any) {
 			subWhereQuery, subWhereArgs := q.buildQueryWhereSiteAndPeriod(req.SiteID, req.Period, table, false)
 			query.WriteString(subWhereQuery)
 			args = append(args, subWhereArgs...)
-			args = append(args, q.writeQueryFilters(&query, table, filters)...)
+			args = append(args, q.writeQueryFilters(req, &query, table, filters)...)
 
 			// only match the latest state of a session, ignoring canceled rows
 			if table == pkg.TableSessions {
@@ -1716,10 +1716,6 @@ func (q *Query) buildQueryWhereSiteAndPeriod(siteID uint64, period request.Perio
 	var query strings.Builder
 	args := []any{siteID}
 	query.WriteString(fmt.Sprintf("WHERE %s = ? ", q.buildQualifiedColumn(table, "site_id")))
-
-	if period.From.IsZero() && period.To.IsZero() {
-		return query.String(), args
-	}
 
 	timeColumn := "time"
 
@@ -1772,14 +1768,14 @@ func (q *Query) timezoneName(period request.Period) string {
 	return period.Timezone.String()
 }
 
-func (q *Query) buildQueryFilter(table string, filter request.Filter) (string, []any) {
+func (q *Query) buildQueryFilter(req request.Request, table string, filter request.Filter) (string, []any) {
 	// filter for a column
 	if len(filter.Filter) == 0 {
 		if len(filter.Values) == 0 {
 			return "", nil
 		}
 
-		return q.buildQueryFilterColumn(table, filter)
+		return q.buildQueryFilterColumn(req, table, filter)
 	}
 
 	// filter for a group
@@ -1787,7 +1783,7 @@ func (q *Query) buildQueryFilter(table string, filter request.Filter) (string, [
 	args := make([]any, 0)
 
 	for _, f := range filter.Filter {
-		group, groupArgs := q.buildQueryFilter(table, f)
+		group, groupArgs := q.buildQueryFilter(req, table, f)
 
 		if group == "" {
 			continue
@@ -1811,11 +1807,11 @@ func (q *Query) buildQueryFilter(table string, filter request.Filter) (string, [
 	}
 }
 
-func (q *Query) writeQueryFilters(query *strings.Builder, table string, filters []classifiedFilter) []any {
+func (q *Query) writeQueryFilters(req request.Request, query *strings.Builder, table string, filters []classifiedFilter) []any {
 	args := make([]any, 0)
 
 	for _, filter := range filters {
-		where, a := q.buildQueryFilter(table, filter.filter)
+		where, a := q.buildQueryFilter(req, table, filter.filter)
 
 		if where == "" {
 			continue
@@ -1830,7 +1826,7 @@ func (q *Query) writeQueryFilters(query *strings.Builder, table string, filters 
 	return args
 }
 
-func (q *Query) buildQueryFilterColumn(table string, filter request.Filter) (string, []any) {
+func (q *Query) buildQueryFilterColumn(req request.Request, table string, filter request.Filter) (string, []any) {
 	switch filter.Dimension.(type) {
 	case dimensions.TagKey:
 		tagKeys := fmt.Sprintf("mapKeys(%s)", q.buildQualifiedColumn(table, "tags"))
@@ -1938,11 +1934,26 @@ func (q *Query) buildQueryFilterColumn(table string, filter request.Filter) (str
 
 			return fmt.Sprintf(`isNotNull(%s%s)`, expression, q.buildQueryFilterJSONPath(filter.Values[0].(string))), nil
 		}
+	case dimensions.SessionEvents:
+		return q.buildQueryFilterSessionEvents(req, table, filter)
+	case dimensions.TimeOnPage:
+		return q.buildQueryFilterTimeOnPage(req, table, filter)
 	default:
 		expression, args := q.buildQueryWhereColumn(table, filter)
 
 		switch filter.Dimension.(type) {
 		case dimensions.EventMeta, dimensions.EventMetaValue:
+			if filter.Operator.IsComparison() {
+				// metadata is compared as a number, non-numeric values are NULL and won't match
+				expression = fmt.Sprintf("toFloat64OrNull(%s)", expression)
+
+				if values, err := filter.FloatValues(); err == nil {
+					filter.Values = values
+				}
+
+				break
+			}
+
 			// metadata is compared as a string
 			values := make([]any, 0, len(filter.Values))
 
@@ -2025,6 +2036,117 @@ func (q *Query) buildQueryFilterColumn(table string, filter request.Filter) (str
 			args = append(args, filter.Values...)
 			return fmt.Sprintf("%s = ?", expression), args
 		}
+	}
+}
+
+func (q *Query) buildQueryFilterSessionEvents(req request.Request, table string, filter request.Filter) (string, []any) {
+	d := filter.Dimension.(dimensions.SessionEvents)
+
+	if values, err := filter.NumericValues(); err == nil {
+		filter.Values = values
+	}
+
+	operator := q.buildQueryFilterNumericOperator(filter.Operator)
+	sessions := fmt.Sprintf("(%s, %s)", q.buildQualifiedColumn(table, "visitor_id"), q.buildQualifiedColumn(table, "session_id"))
+	group := make([]string, 0, len(filter.Values))
+	args := make([]any, 0)
+
+	for _, v := range filter.Values {
+		where, whereArgs := q.buildQueryWhereSiteAndPeriod(req.SiteID, req.Period, pkg.TableEvents, false)
+		var query strings.Builder
+		query.WriteString("SELECT visitor_id, session_id ")
+		query.WriteString(q.buildQueryFrom(pkg.TableEvents, 0))
+		query.WriteString(where)
+		args = append(args, whereArgs...)
+
+		if d.Event != "" {
+			query.WriteString(fmt.Sprintf("AND %s = ? ", q.buildQualifiedColumn(pkg.TableEvents, "name")))
+			args = append(args, d.Event)
+		}
+
+		query.WriteString("GROUP BY visitor_id, session_id ")
+
+		// sessions without events are not part of the subquery,
+		// so the condition must be inverted if it matches a count of zero
+		if q.compareNumericFilterValue(0, filter.Operator, v.(uint64)) {
+			query.WriteString(fmt.Sprintf("HAVING NOT (count(*) %s ?)", operator))
+			group = append(group, fmt.Sprintf("%s NOT IN (%s)", sessions, query.String()))
+		} else {
+			query.WriteString(fmt.Sprintf("HAVING count(*) %s ?", operator))
+			group = append(group, fmt.Sprintf("%s IN (%s)", sessions, query.String()))
+		}
+
+		args = append(args, v)
+	}
+
+	return strings.Join(group, " OR "), args
+}
+
+func (q *Query) buildQueryFilterTimeOnPage(req request.Request, table string, filter request.Filter) (string, []any) {
+	if values, err := filter.NumericValues(); err == nil {
+		filter.Values = values
+	}
+
+	operator := q.buildQueryFilterNumericOperator(filter.Operator)
+	where, args := q.buildQueryWhereSiteAndPeriod(req.SiteID, req.Period, pkg.TablePageViews, false)
+	conditions := make([]string, 0, len(filter.Values))
+
+	for range filter.Values {
+		conditions = append(conditions, fmt.Sprintf("time_on_page %s ?", operator))
+	}
+
+	args = append(args, filter.Values...)
+
+	// the time on page is stored on the following page view of the session,
+	// the last page view of a session has no time on page and is never matched
+	timeOnPage := fmt.Sprintf(`SELECT visitor_id, session_id, time FROM (SELECT visitor_id, session_id, time, leadInFrame(duration_seconds) OVER (
+					PARTITION BY visitor_id, session_id
+					ORDER BY time ASC
+					ROWS BETWEEN CURRENT ROW AND 1 FOLLOWING
+				) time_on_page %s%s) WHERE time_on_page > 0 AND (%s)`,
+		q.buildQueryFrom(pkg.TablePageViews, 0), where, strings.Join(conditions, " OR "))
+
+	// match individual page views or sessions containing a matching page view
+	if table == pkg.TablePageViews {
+		return fmt.Sprintf("(%s, %s, %s) IN (%s)",
+			q.buildQualifiedColumn(table, "visitor_id"),
+			q.buildQualifiedColumn(table, "session_id"),
+			q.buildQualifiedColumn(table, "time"),
+			timeOnPage), args
+	}
+
+	return fmt.Sprintf("(%s, %s) IN (SELECT visitor_id, session_id FROM (%s))",
+		q.buildQualifiedColumn(table, "visitor_id"),
+		q.buildQualifiedColumn(table, "session_id"),
+		timeOnPage), args
+}
+
+func (q *Query) buildQueryFilterNumericOperator(operator request.Operator) string {
+	if operator == request.OperatorIsNot {
+		return "!="
+	}
+
+	if comparison := q.buildQueryFilterComparison(operator); comparison != "" {
+		return comparison
+	}
+
+	return "="
+}
+
+func (q *Query) compareNumericFilterValue(a uint64, operator request.Operator, b uint64) bool {
+	switch operator {
+	case request.OperatorIsNot:
+		return a != b
+	case request.OperatorGreater:
+		return a > b
+	case request.OperatorGreaterOrEqual:
+		return a >= b
+	case request.OperatorLess:
+		return a < b
+	case request.OperatorLessOrEqual:
+		return a <= b
+	default:
+		return a == b
 	}
 }
 

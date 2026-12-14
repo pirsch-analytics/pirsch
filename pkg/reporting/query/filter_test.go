@@ -16,7 +16,7 @@ func TestQueryBuildQueryFilterGroups(t *testing.T) {
 	q := NewQuery(client)
 
 	// nested groups keep their precedence
-	where, args := q.buildQueryFilter(pkg.TableSessions, request.Filter{
+	where, args := q.buildQueryFilter(request.Request{}, pkg.TableSessions, request.Filter{
 		Operator: request.OperatorGroupAnd,
 		Filter: []request.Filter{
 			{Dimension: dimensions.Country{}, Values: []any{"de"}},
@@ -33,7 +33,7 @@ func TestQueryBuildQueryFilterGroups(t *testing.T) {
 	assert.Equal(t, []any{"de", "Berlin", "Hamburg"}, args)
 
 	// NOT negates the whole group
-	where, args = q.buildQueryFilter(pkg.TableSessions, request.Filter{
+	where, args = q.buildQueryFilter(request.Request{}, pkg.TableSessions, request.Filter{
 		Operator: request.OperatorGroupNot,
 		Filter: []request.Filter{
 			{Dimension: dimensions.Country{}, Values: []any{"de"}},
@@ -44,7 +44,7 @@ func TestQueryBuildQueryFilterGroups(t *testing.T) {
 	assert.Equal(t, []any{"de", "Berlin"}, args)
 
 	// empty filters are skipped
-	where, args = q.buildQueryFilter(pkg.TableSessions, request.Filter{
+	where, args = q.buildQueryFilter(request.Request{}, pkg.TableSessions, request.Filter{
 		Operator: request.OperatorGroupOr,
 		Filter: []request.Filter{
 			{Dimension: dimensions.Country{}},
@@ -54,7 +54,7 @@ func TestQueryBuildQueryFilterGroups(t *testing.T) {
 	assert.Equal(t, `("session_v7"."city" = ?)`, where)
 	assert.Equal(t, []any{"Berlin"}, args)
 
-	where, args = q.buildQueryFilter(pkg.TableSessions, request.Filter{
+	where, args = q.buildQueryFilter(request.Request{}, pkg.TableSessions, request.Filter{
 		Operator: request.OperatorGroupOr,
 		Filter: []request.Filter{
 			{Dimension: dimensions.Country{}},
@@ -68,6 +68,7 @@ func TestQueryBuildQueryWhereEmptyFilter(t *testing.T) {
 	q := NewQuery(client)
 	req := request.Request{
 		SiteID: 1,
+		Period: request.Period{From: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)},
 		Filter: []request.Filter{
 			{Dimension: dimensions.Country{}},
 			{
@@ -78,8 +79,8 @@ func TestQueryBuildQueryWhereEmptyFilter(t *testing.T) {
 	}
 	assert.Nil(t, q.prepare(&req))
 	where, args := q.buildQueryWhere(req)
-	assert.Equal(t, `WHERE "session_v7"."site_id" = ? `, where)
-	assert.Equal(t, []any{uint64(1)}, args)
+	assert.Equal(t, `WHERE "session_v7"."site_id" = ? AND toDate("session_v7"."time", 'UTC') >= toDate(?, 'UTC') `, where)
+	assert.Equal(t, []any{uint64(1), "2026-01-01"}, args)
 }
 
 func TestQueryFilterContainsEscaping(t *testing.T) {
@@ -133,11 +134,6 @@ func TestQueryBuildQueryWhereSiteAndPeriod(t *testing.T) {
 		query    string
 		args     []any
 	}{
-		{
-			period: request.Period{},
-			query:  `WHERE "session_v7"."site_id" = ? `,
-			args:   []any{uint64(1)},
-		},
 		{
 			period: request.Period{From: day, To: day, Timezone: tz},
 			query:  `WHERE "session_v7"."site_id" = ? AND toDate("session_v7"."time", 'Europe/Berlin') = toDate(?, 'Europe/Berlin') `,
@@ -383,7 +379,7 @@ func TestQueryFilterAnyDimensions(t *testing.T) {
 
 func TestQueryBuildQueryFilterComparison(t *testing.T) {
 	q := NewQuery(client)
-	where, args := q.buildQueryFilter(pkg.TableSessions, request.Filter{
+	where, args := q.buildQueryFilter(request.Request{}, pkg.TableSessions, request.Filter{
 		Operator:  request.OperatorGreaterOrEqual,
 		Dimension: dimensions.PageViews{},
 		Values:    []any{float64(5)},
@@ -391,7 +387,7 @@ func TestQueryBuildQueryFilterComparison(t *testing.T) {
 	assert.Equal(t, `"session_v7"."page_views" >= ?`, where)
 	assert.Equal(t, []any{uint64(5)}, args)
 
-	where, args = q.buildQueryFilter(pkg.TableSessions, request.Filter{
+	where, args = q.buildQueryFilter(request.Request{}, pkg.TableSessions, request.Filter{
 		Operator:  request.OperatorLess,
 		Dimension: dimensions.Duration{},
 		Values:    []any{10, "60"},
@@ -399,7 +395,7 @@ func TestQueryBuildQueryFilterComparison(t *testing.T) {
 	assert.Equal(t, `"session_v7"."duration_seconds" < ? OR "session_v7"."duration_seconds" < ?`, where)
 	assert.Equal(t, []any{uint64(10), uint64(60)}, args)
 
-	where, args = q.buildQueryFilter(pkg.TableSessions, request.Filter{
+	where, args = q.buildQueryFilter(request.Request{}, pkg.TableSessions, request.Filter{
 		Dimension: dimensions.Bounced{},
 		Values:    []any{true},
 	})
@@ -436,6 +432,12 @@ func TestQueryFilterSessionMetrics(t *testing.T) {
 			{Operator: request.OperatorGreater, Dimension: dimensions.Duration{}, Values: []any{0}},
 			{Operator: request.OperatorLessOrEqual, Dimension: dimensions.Duration{}, Values: []any{180}},
 		}, 1, 1, 3},
+		{"events >= 1", []request.Filter{{Operator: request.OperatorGreaterOrEqual, Dimension: dimensions.SessionEvents{}, Values: []any{1}}}, 3, 3, 5},
+		{"events = 0", []request.Filter{{Dimension: dimensions.SessionEvents{}, Values: []any{0}}}, 2, 2, 3},
+		{"named events < 1", []request.Filter{{Operator: request.OperatorLess, Dimension: dimensions.SessionEvents{Event: "Contact Button"}, Values: []any{1}}}, 2, 2, 3},
+		{"unknown named events = 0", []request.Filter{{Dimension: dimensions.SessionEvents{Event: "unknown"}, Values: []any{0}}}, 4, 5, 8},
+		{"time on page > 100", []request.Filter{{Operator: request.OperatorGreater, Dimension: dimensions.TimeOnPage{}, Values: []any{100}}}, 2, 2, 2},
+		{"time on page <= 60", []request.Filter{{Operator: request.OperatorLessOrEqual, Dimension: dimensions.TimeOnPage{}, Values: []any{60}}}, 1, 1, 1},
 	}
 
 	for _, test := range tests {
@@ -460,4 +462,60 @@ func TestQueryFilterSessionMetrics(t *testing.T) {
 			assert.Equal(t, []any{test.views}, r.Results[0].MetricValues)
 		})
 	}
+}
+
+func TestQueryFilterEventMetaNumeric(t *testing.T) {
+	loadTestData(t, []string{
+		"simple bounced + event (non-interactive)",
+		"simple",
+		"three page views + event",
+		"referrer reset",
+	})
+	from := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	period := request.Period{
+		From: from,
+		To:   from.AddDate(0, 0, 30),
+	}
+	tests := []struct {
+		name     string
+		filter   request.Filter
+		events   uint64
+		visitors uint64
+	}{
+		{"price > 50", request.Filter{Operator: request.OperatorGreater, Dimension: dimensions.EventMeta{Path: "price"}, Values: []any{50}}, 2, 2},
+		{"price <= 24.99", request.Filter{Operator: request.OperatorLessOrEqual, Dimension: dimensions.EventMeta{Path: "price"}, Values: []any{"24.99"}}, 1, 1},
+		{"price < 0", request.Filter{Operator: request.OperatorLess, Dimension: dimensions.EventMetaValue{Path: "price"}, Values: []any{float64(0)}}, 0, 0},
+		{"non-numeric position", request.Filter{Operator: request.OperatorGreater, Dimension: dimensions.EventMeta{Path: "position"}, Values: []any{0}}, 0, 0},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			req := request.Request{
+				SiteID:  1,
+				Period:  period,
+				Metrics: []metrics.Metric{metrics.Events{}},
+				Filter:  []request.Filter{test.filter},
+			}
+			assert.Empty(t, req.Validate())
+			r := NewQuery(client).Run(req)
+			assert.Empty(t, r.Meta.Errors)
+
+			assert.Equal(t, test.events, firstMetricValue(r))
+
+			req.Metrics = []metrics.Metric{metrics.Visitors{}}
+			r = NewQuery(client).Run(req)
+			assert.Empty(t, r.Meta.Errors)
+
+			assert.Equal(t, test.visitors, firstMetricValue(r))
+		})
+	}
+}
+
+// firstMetricValue returns the first metric value of the first result or 0 if there are no results.
+func firstMetricValue(r report.Report) uint64 {
+	if len(r.Results) == 0 {
+		return 0
+	}
+
+	return r.Results[0].MetricValues[0].(uint64)
 }

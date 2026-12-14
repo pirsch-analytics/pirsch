@@ -3,7 +3,7 @@
 ## 7.2.0
 
 * added new operators for numeric filters (greater, greater or equal, less, less or equal)
-* added new filters for the number of page views, bounced, and session duration
+* added new numeric filters for the number of page views, bounced, session duration, event metadata, number of events per session, and time on page
 
 ## 7.1.4
 

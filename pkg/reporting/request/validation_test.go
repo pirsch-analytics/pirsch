@@ -103,3 +103,17 @@ func TestValidateFilterOperator(t *testing.T) {
 	assert.Len(t, validateFilterValues(Filter{Dimension: dimensions.Duration{}, Values: []any{1.5}}), 1)
 	assert.Len(t, validateFilterValues(Filter{Dimension: dimensions.Duration{}, Values: []any{"abc"}}), 1)
 }
+
+func TestValidateFilterOnlyDimensions(t *testing.T) {
+	assert.Len(t, validateDimensions([]dimensions.Dimension{dimensions.SessionEvents{}, dimensions.TimeOnPage{}}), 2)
+	assert.Empty(t, validateFilterValues(Filter{Operator: OperatorGreater, Dimension: dimensions.SessionEvents{}, Values: []any{1}}))
+	assert.Empty(t, validateFilterValues(Filter{Operator: OperatorLess, Dimension: dimensions.TimeOnPage{}, Values: []any{"30"}}))
+	assert.Len(t, validateFilterValues(Filter{Operator: OperatorContains, Dimension: dimensions.SessionEvents{}, Values: []any{1}}), 1)
+}
+
+func TestValidateFilterEventMetaComparison(t *testing.T) {
+	assert.Empty(t, validateFilterValues(Filter{Operator: OperatorGreater, Dimension: dimensions.EventMeta{Path: "price"}, Values: []any{9.99, -1, "12.5"}}))
+	assert.Empty(t, validateFilterValues(Filter{Operator: OperatorLess, Dimension: dimensions.EventMetaValue{Path: "price"}, Values: []any{100}}))
+	assert.Len(t, validateFilterValues(Filter{Operator: OperatorGreater, Dimension: dimensions.EventMeta{Path: "price"}, Values: []any{"abc"}}), 1)
+	assert.Len(t, validateFilterValues(Filter{Operator: OperatorGreater, Dimension: dimensions.EventMetaKey{}, Values: []any{"price"}}), 1)
+}

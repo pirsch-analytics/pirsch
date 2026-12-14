@@ -21,6 +21,12 @@ func validateDimensions(requestDimensions []dimensions.Dimension) []error {
 	errs := make([]error, 0)
 
 	for _, d := range requestDimensions {
+		switch d.(type) {
+		case dimensions.SessionEvents, dimensions.TimeOnPage:
+			errs = append(errs, fmt.Errorf("dimension '%s' can only be used as a filter", d.String()))
+			continue
+		}
+
 		if err := validateDimension(d); err != nil {
 			errs = append(errs, err)
 		}
@@ -109,7 +115,17 @@ func validateFilterOperator(filter Filter) []error {
 			errs = append(errs, err)
 		}
 	} else if filter.Operator.IsComparison() {
-		errs = append(errs, fmt.Errorf("comparison operators are only supported for numeric dimensions, not '%s'", filter.Dimension.String()))
+		switch filter.Dimension.(type) {
+		case dimensions.EventMeta, dimensions.EventMetaValue:
+			// metadata is compared numerically
+			if _, err := filter.FloatValues(); err != nil {
+				errs = append(errs, err)
+			}
+
+			return errs
+		}
+
+		errs = append(errs, fmt.Errorf("comparison operators are only supported for numeric dimensions and event metadata, not '%s'", filter.Dimension.String()))
 	}
 
 	return errs

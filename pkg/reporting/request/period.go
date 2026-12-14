@@ -2,6 +2,7 @@ package request
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -54,6 +55,10 @@ type ComparePeriod struct {
 }
 
 func (p *Period) validate() error {
+	if p.From.IsZero() && p.To.IsZero() {
+		return errors.New("period requires at least a start (From) or end (To) date")
+	}
+
 	if p.Timezone == nil {
 		p.Timezone = time.UTC
 	}

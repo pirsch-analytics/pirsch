@@ -38,6 +38,10 @@ func TestPeriodValidate(t *testing.T) {
 	assert.NoError(t, p.validate())
 	assert.True(t, p.From.IsZero())
 	assert.Equal(t, to, p.To)
+
+	// either From or To must be set
+	p = Period{}
+	assert.Error(t, p.validate())
 }
 
 func TestPeriodValidateTimezone(t *testing.T) {
@@ -45,7 +49,7 @@ func TestPeriodValidateTimezone(t *testing.T) {
 	assert.NoError(t, err)
 
 	for _, tz := range []*time.Location{time.UTC, berlin} {
-		p := Period{Timezone: tz}
+		p := Period{From: time.Now(), Timezone: tz}
 		assert.NoError(t, p.validate(), tz.String())
 	}
 
@@ -55,7 +59,7 @@ func TestPeriodValidateTimezone(t *testing.T) {
 		time.FixedZone("", 0),
 		time.FixedZone("UTC', 'x", 0),
 	} {
-		p := Period{Timezone: tz}
+		p := Period{From: time.Now(), Timezone: tz}
 		assert.Error(t, p.validate(), tz.String())
 	}
 }
@@ -64,6 +68,7 @@ func TestFunnelRequestValidatePeriod(t *testing.T) {
 	r := FunnelRequest{
 		SiteID: 1,
 		Period: Period{
+			From:        time.Now(),
 			WeekdayMode: 5,
 			Timezone:    time.Local,
 		},

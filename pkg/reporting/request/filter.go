@@ -68,6 +68,24 @@ func (f *Filter) NumericValues() ([]any, error) {
 	return values, nil
 }
 
+// FloatValues converts the Filter Values to float64 to compare them numerically (e.g. for event metadata).
+// Accepted values are numbers and numeric strings.
+func (f *Filter) FloatValues() ([]any, error) {
+	values := make([]any, 0, len(f.Values))
+
+	for _, v := range f.Values {
+		n, err := f.anyToFloatFilterValue(v)
+
+		if err != nil {
+			return nil, fmt.Errorf("filter value for dimension '%s': %w", f.Dimension.String(), err)
+		}
+
+		values = append(values, n)
+	}
+
+	return values, nil
+}
+
 // String implements the fmt.Stringer interface.
 func (f *Filter) String() string {
 	b, _ := json.Marshal(f)
@@ -134,6 +152,49 @@ func (f *Filter) signedFilterValue(n int64) (uint64, error) {
 	}
 
 	return uint64(n), nil
+}
+
+func (f *Filter) anyToFloatFilterValue(v any) (float64, error) {
+	switch n := v.(type) {
+	case int:
+		return float64(n), nil
+	case int8:
+		return float64(n), nil
+	case int16:
+		return float64(n), nil
+	case int32:
+		return float64(n), nil
+	case int64:
+		return float64(n), nil
+	case uint:
+		return float64(n), nil
+	case uint8:
+		return float64(n), nil
+	case uint16:
+		return float64(n), nil
+	case uint32:
+		return float64(n), nil
+	case uint64:
+		return float64(n), nil
+	case float32:
+		return float64(n), nil
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) {
+			return 0, fmt.Errorf("value %v is not a valid number", n)
+		}
+
+		return n, nil
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
+
+		if err != nil || math.IsNaN(parsed) || math.IsInf(parsed, 0) {
+			return 0, fmt.Errorf("'%s' is not a number", n)
+		}
+
+		return parsed, nil
+	}
+
+	return 0, fmt.Errorf("unsupported value type %T", v)
 }
 
 func (f *Filter) floatFilterValue(n float64) (uint64, error) {

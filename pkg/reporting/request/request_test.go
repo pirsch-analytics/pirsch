@@ -2,14 +2,27 @@ package request
 
 import (
 	"testing"
+	"time"
 
 	"github.com/pirsch-analytics/pirsch/v7/pkg/reporting/dimensions"
 	"github.com/stretchr/testify/assert"
 )
 
+var testPeriod = Period{From: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)}
+
+func TestRequestValidatePeriod(t *testing.T) {
+	r := Request{SiteID: 1}
+	errs := r.Validate()
+	assert.Len(t, errs, 1)
+	assert.Equal(t, "period requires at least a start (From) or end (To) date", errs[0].Error())
+	r.Period = testPeriod
+	assert.Empty(t, r.Validate())
+}
+
 func TestRequestValidateEventMetaKey(t *testing.T) {
 	r := Request{
 		SiteID: 1,
+		Period: testPeriod,
 		Filter: []Filter{
 			{
 				Operator:  OperatorGroupOr,
@@ -32,6 +45,7 @@ func TestRequestValidateEventMetaKey(t *testing.T) {
 func TestRequestValidateEventMetaKeyWithSpaces(t *testing.T) {
 	r := Request{
 		SiteID:     1,
+		Period:     testPeriod,
 		Dimensions: []dimensions.Dimension{dimensions.EventMetaValue{Path: "metadata key"}},
 		Filter: []Filter{
 			{Dimension: dimensions.EventMetaKey{}, Values: []any{"metadata key"}},
@@ -44,6 +58,7 @@ func TestRequestValidateEventMetaKeyWithSpaces(t *testing.T) {
 	for _, path := range []string{`metadata "key`, "metadata `key", `metadata \key`, "metadata\nkey"} {
 		r := Request{
 			SiteID: 1,
+			Period: testPeriod,
 			Filter: []Filter{{Dimension: dimensions.EventMetaKey{}, Values: []any{path}}},
 		}
 		assert.Len(t, r.Validate(), 1, path)
@@ -54,6 +69,7 @@ func TestRequestValidateEventMetaPath(t *testing.T) {
 	valid := dimensions.EventMeta{Path: "items.0.price", ColumnName: "price_sum", Function: dimensions.EventMetaFunctionSum}
 	r := Request{
 		SiteID:     1,
+		Period:     testPeriod,
 		Dimensions: []dimensions.Dimension{valid, dimensions.EventMetaValue{Path: "label"}},
 		Filter: []Filter{
 			{Dimension: dimensions.EventMeta{Path: "position"}, Values: []any{"hero"}},
@@ -63,15 +79,15 @@ func TestRequestValidateEventMetaPath(t *testing.T) {
 	assert.Empty(t, r.Validate())
 
 	for _, r := range []Request{
-		{SiteID: 1, Dimensions: []dimensions.Dimension{dimensions.EventMeta{Path: `x") OR 1=1 --`}}},
-		{SiteID: 1, Dimensions: []dimensions.Dimension{dimensions.EventMeta{Path: "price", ColumnName: "x; DROP TABLE y"}}},
-		{SiteID: 1, Dimensions: []dimensions.Dimension{dimensions.EventMetaValue{Path: "a..b"}}},
-		{SiteID: 1, Dimensions: []dimensions.Dimension{dimensions.EventMetaValue{Path: "price", ColumnName: "1abc"}}},
-		{SiteID: 1, Filter: []Filter{{
+		{SiteID: 1, Period: testPeriod, Dimensions: []dimensions.Dimension{dimensions.EventMeta{Path: `x") OR 1=1 --`}}},
+		{SiteID: 1, Period: testPeriod, Dimensions: []dimensions.Dimension{dimensions.EventMeta{Path: "price", ColumnName: "x; DROP TABLE y"}}},
+		{SiteID: 1, Period: testPeriod, Dimensions: []dimensions.Dimension{dimensions.EventMetaValue{Path: "a..b"}}},
+		{SiteID: 1, Period: testPeriod, Dimensions: []dimensions.Dimension{dimensions.EventMetaValue{Path: "price", ColumnName: "1abc"}}},
+		{SiteID: 1, Period: testPeriod, Filter: []Filter{{
 			Operator: OperatorGroupOr,
 			Filter:   []Filter{{Dimension: dimensions.EventMetaValue{Path: `a"b`}, Values: []any{"x"}}},
 		}}},
-		{SiteID: 1, OrderBy: []OrderBy{{Dimension: dimensions.EventMeta{Path: `a"b`}}}},
+		{SiteID: 1, Period: testPeriod, OrderBy: []OrderBy{{Dimension: dimensions.EventMeta{Path: `a"b`}}}},
 	} {
 		assert.Len(t, r.Validate(), 1, r.String())
 	}
