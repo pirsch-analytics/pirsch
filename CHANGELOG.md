@@ -4,6 +4,7 @@
 
 * added new operators for numeric filters (greater, greater or equal, less, less or equal)
 * added new numeric filters for the number of page views, bounced, session duration, event metadata, number of events per session, and time on page
+* updated dependencies
 
 ## 7.1.4
 
