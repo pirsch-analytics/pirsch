@@ -42,6 +42,36 @@ type FunnelStep struct {
 	DropOff float64
 }
 
+// FunnelNextReport returns the results for a request.FunnelNextRequest.
+type FunnelNextReport struct {
+	// Request is the request.FunnelNextRequest for this report.
+	Request request.FunnelNextRequest
+
+	// Visitors is the unique number of visitors that reached the last step.
+	Visitors uint64
+
+	// NoFurtherAction is the unique number of visitors without a page view or event following the last step.
+	NoFurtherAction uint64
+
+	// Actions is the list of page views and events following the last step, ordered by visitors.
+	Actions []FunnelNextAction
+
+	// Meta contains metadata information for this report.
+	Meta Meta
+}
+
+// FunnelNextAction is a page view or event following the last step of a funnel.
+type FunnelNextAction struct {
+	// Path is the path for page views. It's empty for events.
+	Path string
+
+	// Event is the event name for events. It's empty for page views.
+	Event string
+
+	// Visitors is the unique number of visitors.
+	Visitors uint64
+}
+
 // String implements the fmt.Stringer interface.
 func (f *FunnelReport) String() string {
 	b, _ := json.Marshal(f)
@@ -51,5 +81,17 @@ func (f *FunnelReport) String() string {
 // String implements the fmt.Stringer interface.
 func (s *FunnelStep) String() string {
 	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+// String implements the fmt.Stringer interface.
+func (f *FunnelNextReport) String() string {
+	b, _ := json.Marshal(f)
+	return string(b)
+}
+
+// String implements the fmt.Stringer interface.
+func (f *FunnelNextAction) String() string {
+	b, _ := json.Marshal(f)
 	return string(b)
 }

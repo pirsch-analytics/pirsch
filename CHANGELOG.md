@@ -1,5 +1,10 @@
 # Changelog
 
+## 7.3.0
+
+* added consecutive and reverse option to funnels
+* added FunnelNext to Query that allows reading the next possible step options
+
 ## 7.2.0
 
 * added new operators for numeric filters (greater, greater or equal, less, less or equal)

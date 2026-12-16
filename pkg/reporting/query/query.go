@@ -54,6 +54,8 @@ type Query struct {
 	funnelTimeColumn              string
 	funnelTimeAggregationFunction string
 	funnel                        bool
+	funnelReverse                 bool
+	funnelConsecutive             bool
 	joinStep                      int
 	primaryFilter                 []classifiedFilter
 	subqueryFilter                []classifiedFilter
@@ -186,6 +188,56 @@ func (q *Query) Funnel(req request.FunnelRequest) report.FunnelReport {
 	return r
 }
 
+// FunnelNext runs given request.FunnelNextRequest and returns the report.FunnelNextReport.
+func (q *Query) FunnelNext(req request.FunnelNextRequest) report.FunnelNextReport {
+	if errs := req.Validate(); errs != nil {
+		return report.FunnelNextReport{
+			Meta: report.Meta{
+				Errors: errs,
+			},
+		}
+	}
+
+	steps, stepArgs, err := q.prepareFunnelSteps(req.FunnelRequest, true)
+
+	if err != nil {
+		return report.FunnelNextReport{
+			Meta: report.Meta{
+				Errors: []error{err},
+			},
+		}
+	}
+
+	actionsQuery, actionsArgs := q.buildFunnelNextActionsQuery(req, steps, stepArgs)
+	totalsQuery := q.buildFunnelNextTotalsQuery(len(req.Filter), steps)
+	r := report.FunnelNextReport{
+		Request: req,
+		Actions: make([]report.FunnelNextAction, 0),
+	}
+	var wg sync.WaitGroup
+	var actionsErr, totalsErr error
+	wg.Go(func() {
+		r.Actions, actionsErr = q.queryFunnelNextActions(req.Ctx, actionsQuery, actionsArgs)
+	})
+	wg.Go(func() {
+		totalsErr = q.db.QueryRow(req.Ctx, totalsQuery, stepArgs...).Scan(&r.Visitors, &r.NoFurtherAction)
+	})
+	wg.Wait()
+
+	if err := errors.Join(actionsErr, totalsErr); err != nil {
+		return report.FunnelNextReport{
+			Meta: report.Meta{
+				Errors: []error{
+					errors.New("error executing queries"),
+					err,
+				},
+			},
+		}
+	}
+
+	return r
+}
+
 // DryRun dry runs given request.Request and returns the primary and secondary query and arguments.
 // This does not include the comparison mode.
 func (q *Query) DryRun(req request.Request) (string, []any, string, []any, []error) {
@@ -253,6 +305,8 @@ func (q *Query) buildFunnelStepQuery(req request.FunnelRequest, stepIndex int, s
 	}
 
 	query.joinStep = stepIndex // join the previous step (starting at 1)
+	query.funnelReverse = req.Reverse
+	query.funnelConsecutive = req.Consecutive
 
 	// Determine the time column for step ordering based on the query filters.
 	// Subquery filters will be promoted to primary if they resolve to page views or events.
@@ -291,6 +345,11 @@ func (q *Query) buildFunnelStepQuery(req request.FunnelRequest, stepIndex int, s
 	} else {
 		query.funnelTimeColumn = "time"
 		query.funnelTimeAggregationFunction = "min"
+	}
+
+	// in reverse, the latest matching page view or event of the session must be used
+	if req.Reverse {
+		query.funnelTimeAggregationFunction = "max"
 	}
 
 	stepQuery, stepArgs := query.buildQuery(r)
@@ -615,19 +674,30 @@ func (q *Query) prepareRunWithJoinQueries(req request.Request) (joinQueries, err
 	return join, nil
 }
 
-func (q *Query) prepareFunnel(req request.FunnelRequest) (string, []any, error) {
+// prepareFunnelSteps builds the common table expressions for all funnel steps.
+// For consecutive funnels (or if next is set), the actions (page views and events) and the
+// next action following each step (nextN) are added, so that the following step can be joined on it.
+func (q *Query) prepareFunnelSteps(req request.FunnelRequest, next bool) (string, []any, error) {
 	var query strings.Builder
 	args := make([]any, 0)
+	query.WriteString("WITH ")
+
+	if req.Consecutive || next {
+		actionsQuery, actionsArgs := q.buildFunnelActionsQuery(req)
+		query.WriteString(fmt.Sprintf("actions AS (%s), ", actionsQuery))
+		args = append(args, actionsArgs...)
+	}
 
 	for i, step := range req.Filter {
-		if i == 0 {
-			query.WriteString(fmt.Sprintf("WITH step%d AS (", i+1))
-		} else {
-			query.WriteString(fmt.Sprintf(", step%d AS (", i+1))
+		if i > 0 {
+			query.WriteString(", ")
 		}
 
+		query.WriteString(fmt.Sprintf("step%d AS (", i+1))
+
 		// skip steps that have the same filters as the previous step
-		if i > 0 && q.funnelStepsEqual(req.Filter[i], req.Filter[i-1]) {
+		// consecutive steps can repeat (e.g. reloading a page), so they must not be skipped
+		if !req.Consecutive && i > 0 && q.funnelStepsEqual(req.Filter[i], req.Filter[i-1]) {
 			query.WriteString(fmt.Sprintf("SELECT * FROM step%d", i))
 		} else {
 			stepQuery, stepArgs, err := q.buildFunnelStepQuery(req, i, step)
@@ -641,7 +711,96 @@ func (q *Query) prepareFunnel(req request.FunnelRequest) (string, []any, error) 
 		}
 
 		query.WriteString(") ")
+
+		if (req.Consecutive && i < len(req.Filter)-1) || (next && i == len(req.Filter)-1) {
+			query.WriteString(fmt.Sprintf(", next%d AS (%s) ", i+1, q.buildFunnelNextQuery(i+1, req.Reverse)))
+		}
 	}
+
+	return query.String(), args, nil
+}
+
+func (q *Query) buildFunnelActionsQuery(req request.FunnelRequest) (string, []any) {
+	pageViewsWhere, args := q.buildQueryWhereSiteAndPeriod(req.SiteID, req.Period, pkg.TablePageViews, false)
+	eventsWhere, eventsArgs := q.buildQueryWhereSiteAndPeriod(req.SiteID, req.Period, pkg.TableEvents, false)
+	args = append(args, eventsArgs...)
+	return fmt.Sprintf(`SELECT visitor_id, session_id, "time" action_time, path, '' event %s%s`+
+		`UNION ALL SELECT visitor_id, session_id, "time" action_time, '' path, name event %s%s`,
+		q.buildQueryFrom(pkg.TablePageViews, 0), pageViewsWhere,
+		q.buildQueryFrom(pkg.TableEvents, 0), eventsWhere), args
+}
+
+func (q *Query) buildFunnelNextQuery(step int, reverse bool) string {
+	aggregationFunc, comparison := "min", ">"
+
+	if reverse {
+		aggregationFunc, comparison = "max", "<"
+	}
+
+	return fmt.Sprintf(`SELECT visitor_id, session_id, %s(t) next_time FROM (`+
+		`SELECT a.visitor_id visitor_id, a.session_id session_id, a.action_time t FROM actions a `+
+		`JOIN step%d s ON a.visitor_id = s.visitor_id AND a.session_id = s.session_id AND a.action_time %s s.step_time`+
+		`) GROUP BY visitor_id, session_id`, aggregationFunc, step, comparison)
+}
+
+func (q *Query) buildFunnelNextActionsQuery(req request.FunnelNextRequest, steps string, stepArgs []any) (string, []any) {
+	var query strings.Builder
+	args := slices.Clone(stepArgs)
+	query.WriteString(steps)
+	query.WriteString(fmt.Sprintf(`SELECT a.path path, a.event event, uniq(a.visitor_id) visitors FROM actions a `+
+		`JOIN next%d n ON a.visitor_id = n.visitor_id AND a.session_id = n.session_id AND a.action_time = n.next_time `, len(req.Filter)))
+
+	if search := strings.TrimSpace(req.Search); search != "" {
+		search = likeEscaper.Replace(search)
+		query.WriteString("WHERE a.path ILIKE '%' || ? || '%' OR a.event ILIKE '%' || ? || '%' ")
+		args = append(args, search, search)
+	}
+
+	query.WriteString("GROUP BY path, event ORDER BY visitors DESC, path, event ")
+	query.WriteString(q.buildQueryPagination(req.Pagination))
+	return query.String(), args
+}
+
+func (q *Query) buildFunnelNextTotalsQuery(lastStep int, steps string) string {
+	return fmt.Sprintf(`%sSELECT (SELECT uniq(visitor_id) FROM step%d) visitors, `+
+		`(SELECT uniq(visitor_id) FROM step%d WHERE (visitor_id, session_id) NOT IN (SELECT visitor_id, session_id FROM next%d)) no_further_action`,
+		steps, lastStep, lastStep, lastStep)
+}
+
+func (q *Query) queryFunnelNextActions(ctx context.Context, query string, args []any) ([]report.FunnelNextAction, error) {
+	rows, err := q.db.Query(ctx, query, args...)
+
+	if err != nil {
+		return nil, err
+	}
+
+	defer func() {
+		_ = rows.Close()
+	}()
+	actions := make([]report.FunnelNextAction, 0)
+
+	for rows.Next() {
+		var action report.FunnelNextAction
+
+		if err := rows.Scan(&action.Path, &action.Event, &action.Visitors); err != nil {
+			return nil, err
+		}
+
+		actions = append(actions, action)
+	}
+
+	return actions, rows.Err()
+}
+
+func (q *Query) prepareFunnel(req request.FunnelRequest) (string, []any, error) {
+	steps, args, err := q.prepareFunnelSteps(req, false)
+
+	if err != nil {
+		return "", nil, err
+	}
+
+	var query strings.Builder
+	query.WriteString(steps)
 
 	// union all steps to get visitor counts
 	query.WriteString("SELECT * FROM (")
@@ -1579,7 +1738,17 @@ func (q *Query) buildQueryWithJoin(req request.Request) string {
 }
 
 func (q *Query) buildQueryWithJoinStep() string {
-	return fmt.Sprintf(`JOIN step%d s ON visitor_id = s.visitor_id AND session_id = s.session_id AND "%s" > s.step_time `, q.joinStep, q.funnelTimeColumn)
+	if q.funnelConsecutive {
+		return fmt.Sprintf(`JOIN next%d s ON visitor_id = s.visitor_id AND session_id = s.session_id AND "%s" = s.next_time `, q.joinStep, q.funnelTimeColumn)
+	}
+
+	comparison := ">"
+
+	if q.funnelReverse {
+		comparison = "<"
+	}
+
+	return fmt.Sprintf(`JOIN step%d s ON visitor_id = s.visitor_id AND session_id = s.session_id AND "%s" %s s.step_time `, q.joinStep, q.funnelTimeColumn, comparison)
 }
 
 func (q *Query) buildQueryWithFilterDimensions(req request.Request) []dimensions.Dimension {
