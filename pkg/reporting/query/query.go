@@ -2349,6 +2349,8 @@ func (q *Query) buildQueryWhereColumn(table string, filter request.Filter) (stri
 			return q.buildQualifiedColumn(table, d.Column(table)), nil
 		}
 
+		// aggregations are not allowed in WHERE, so the Any option must be ignored
+		d.Any = false
 		return d.Expression(&dimensions.DimensionExpressionOptions{Table: table}), nil
 	default:
 		return q.buildQualifiedColumn(table, d.Column(table)), nil

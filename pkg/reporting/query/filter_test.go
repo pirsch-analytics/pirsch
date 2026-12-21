@@ -335,6 +335,30 @@ func TestQueryFilterAnyDimensions(t *testing.T) {
 	assert.Equal(t, uint64(1), r.Results[0].MetricValues[0])
 	assert.Equal(t, []any{"Munich", "Bavaria", "de", "https://google.com"}, r.Results[0].DimensionValues)
 
+	// the filter dimension itself uses any() (e.g. when searching the referrer list)
+	r = NewQuery(client).Run(request.Request{
+		SiteID: 1,
+		Period: period,
+		Dimensions: []dimensions.Dimension{
+			dimensions.Referrer{Any: true},
+			dimensions.ReferrerName{},
+		},
+		Metrics: []metrics.Metric{
+			metrics.Visitors{},
+		},
+		Filter: []request.Filter{
+			{
+				Operator:  request.OperatorGroupOr,
+				Dimension: dimensions.Referrer{Any: true},
+				Filter: []request.Filter{
+					{Operator: request.OperatorContains, Dimension: dimensions.Referrer{Any: true}, Values: []any{"google"}},
+				},
+			},
+		},
+	})
+	assert.Empty(t, r.Meta.Errors)
+	assert.NotEmpty(t, r.Results)
+
 	// tags
 	r = NewQuery(client).Run(request.Request{
 		SiteID: 1,

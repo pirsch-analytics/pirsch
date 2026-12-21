@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.1
+
+* fixed use of any() when filtering for the referrer
+
 ## 7.3.0
 
 * added consecutive and reverse option to funnels
