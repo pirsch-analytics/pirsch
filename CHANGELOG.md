@@ -3,6 +3,7 @@
 ## 7.3.1
 
 * fixed use of any() when filtering for the referrer
+* updated dependencies
 
 ## 7.3.0
 

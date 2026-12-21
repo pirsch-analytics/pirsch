@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ClickHouse/ch-go/compress"
@@ -206,6 +207,10 @@ func dialHttp(ctx context.Context, addr string, num int, opt *Options) (*httpCon
 	if err != nil {
 		return nil, err
 	}
+	if rt == nil {
+		rt = http.DefaultTransport
+	}
+	rt = &redirectRejectingRoundTripper{base: rt}
 
 	conn := httpConnect{
 		id:          num,
@@ -214,7 +219,8 @@ func dialHttp(ctx context.Context, addr string, num int, opt *Options) (*httpCon
 		logger:      logger,
 		opt:         opt,
 		client: &http.Client{
-			Transport: rt,
+			Transport:     rt,
+			CheckRedirect: rejectHTTPRedirect,
 		},
 		url:             u,
 		revision:        ClientTCPProtocolVersion, // Preflight uses hardcoded revision, may break older versions.
@@ -229,12 +235,60 @@ func dialHttp(ctx context.Context, addr string, num int, opt *Options) (*httpCon
 
 	handshake, err := conn.queryHello(ctx, func(nativeTransport, error) {})
 	if err != nil {
+		_ = conn.close()
 		return nil, fmt.Errorf("failed to query server hello: %w", err)
 	}
 	conn.handshake = handshake
 	conn.revision = conn.handshake.Revision
 
 	return &conn, nil
+}
+
+// redirectRejectingRoundTripper returns an error for redirect responses before
+// net/http parses Location; this deliberate deviation from the RoundTripper
+// contract is safe on this private client.
+type redirectRejectingRoundTripper struct {
+	base http.RoundTripper
+}
+
+func (rt *redirectRejectingRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := rt.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	if isHTTPRedirect(resp) {
+		if resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		return nil, &HTTPError{StatusCode: resp.StatusCode, Err: ErrHTTPRedirectNotAllowed}
+	}
+	return resp, nil
+}
+
+func (rt *redirectRejectingRoundTripper) CloseIdleConnections() {
+	if closer, ok := rt.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
+func rejectHTTPRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+func isHTTPRedirect(resp *http.Response) bool {
+	if resp == nil || resp.Header.Get("Location") == "" {
+		return false
+	}
+	switch resp.StatusCode {
+	case http.StatusMovedPermanently,
+		http.StatusFound,
+		http.StatusSeeOther,
+		http.StatusTemporaryRedirect,
+		http.StatusPermanentRedirect:
+		return true
+	default:
+		return false
+	}
 }
 
 func createHTTPRoundTripper(opt *Options) (http.RoundTripper, error) {
@@ -279,6 +333,7 @@ type httpConnect struct {
 	encodeRevision  uint64
 	url             *url.URL
 	client          *http.Client
+	wroteBytes      atomic.Bool
 	buffer          *chproto.Buffer
 	compression     CompressionMethod
 	blockCompressor *compress.Writer
@@ -291,6 +346,19 @@ type httpConnect struct {
 	// it stays false for a user with readonly = 1, because the server rejects a request
 	// that changes a setting for such a user.
 	compressionSettings bool
+}
+
+func (h *httpConnect) resetWriteState() {
+	h.wroteBytes.Store(false)
+}
+
+func (h *httpConnect) hasWrittenBytes() bool {
+	return h.wroteBytes.Load()
+}
+
+func isHTTPConnEstablishError(err error) bool {
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && (opErr.Op == "dial" || opErr.Op == "proxyconnect")
 }
 
 func (h *httpConnect) serverVersion() (*ServerVersion, error) {
@@ -819,8 +887,16 @@ func (h *httpConnect) executeRequest(req *http.Request) (*http.Response, error) 
 	}
 	resp, err := h.client.Do(req)
 	if err != nil {
+		if !isHTTPConnEstablishError(err) {
+			h.wroteBytes.Store(true)
+		}
+		var httpErr *HTTPError
+		if errors.As(err, &httpErr) && errors.Is(httpErr, ErrHTTPRedirectNotAllowed) {
+			return nil, httpErr
+		}
 		return nil, err
 	}
+	h.wroteBytes.Store(true)
 
 	if resp.StatusCode != http.StatusOK {
 		defer discardAndClose(resp.Body)

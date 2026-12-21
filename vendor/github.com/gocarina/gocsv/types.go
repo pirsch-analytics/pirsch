@@ -130,7 +130,7 @@ func toInt(in interface{}) (int64, error) {
 		if s == "" {
 			return 0, nil
 		}
-		if strings.Contains(s, ".") {
+		if strings.ContainsAny(s, ".eE") {
 			// Truncate a decimal such as "1.5e3" or ".5" as a number, keeping
 			// every int64 bit. ParseFloat bounds the exponent first.
 			_, err := strconv.ParseFloat(s, 64)
@@ -176,7 +176,7 @@ func toUint(in interface{}) (uint64, error) {
 		}
 
 		// support the float input
-		if strings.Contains(s, ".") {
+		if strings.ContainsAny(s, ".eE") {
 			parsed, err := strconv.ParseFloat(s, 64)
 			if err != nil {
 				return 0, err
@@ -444,11 +444,12 @@ func getFieldAsString(field reflect.Value) (str string, err error) {
 			}
 		default:
 			// Not a native type, check for marshal method
-			str, err = marshall(field)
+			var ok bool
+			str, ok, err = marshall(field)
 			if err != nil {
-				if _, ok := err.(NoMarshalFuncError); !ok {
-					return str, err
-				}
+				return str, err
+			}
+			if !ok {
 				// If not marshal method, is field compatible with/renamed from native type
 				switch field.Kind() {
 				case reflect.String:
@@ -459,15 +460,9 @@ func getFieldAsString(field reflect.Value) (str string, err error) {
 						return str, err
 					}
 				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-					str, err = toString(field.Int())
-					if err != nil {
-						return str, err
-					}
+					return strconv.FormatInt(field.Int(), 10), nil
 				case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-					str, err = toString(field.Uint())
-					if err != nil {
-						return str, err
-					}
+					return strconv.FormatUint(field.Uint(), 10), nil
 				case reflect.Float32:
 					str, err = toString(float32(field.Float()))
 					if err != nil {
@@ -557,37 +552,38 @@ func unmarshall(field reflect.Value, value string) error {
 	return NoUnmarshalFuncError{field.Type()}
 }
 
-func marshall(field reflect.Value) (value string, err error) {
+func marshall(field reflect.Value) (value string, ok bool, err error) {
 	dupField := field
-	marshallIt := func(finalField reflect.Value) (string, error) {
+	marshallIt := func(finalField reflect.Value) (string, bool, error) {
 		if finalField.CanInterface() {
 			fieldIface := finalField.Interface()
 
 			// Use TypeMarshaller when possible
 			fieldTypeMarhaller, ok := fieldIface.(TypeMarshaller)
 			if ok {
-				return fieldTypeMarhaller.MarshalCSV()
+				value, err := fieldTypeMarhaller.MarshalCSV()
+				return value, true, err
 			}
 
 			// Otherwise try to use TextMarshaller
 			fieldTextMarshaler, ok := fieldIface.(encoding.TextMarshaler)
 			if ok {
 				text, err := fieldTextMarshaler.MarshalText()
-				return string(text), err
+				return string(text), true, err
 			}
 
 			// Otherwise try to use Stringer
 			fieldStringer, ok := fieldIface.(fmt.Stringer)
 			if ok {
-				return fieldStringer.String(), nil
+				return fieldStringer.String(), true, nil
 			}
 		}
 
-		return value, NoMarshalFuncError{field.Type()}
+		return value, false, nil
 	}
 	for dupField.Kind() == reflect.Interface || dupField.Kind() == reflect.Ptr {
 		if dupField.IsNil() {
-			return value, nil
+			return value, true, nil
 		}
 		dupField = dupField.Elem()
 	}
