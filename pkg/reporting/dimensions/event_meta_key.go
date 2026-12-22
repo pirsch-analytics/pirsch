@@ -8,6 +8,7 @@ import (
 // It returns all paths for an event metadata field.
 type EventMetaKey struct {
 	// Any specifies whether the result set should not be grouped by the metadata keys.
+	// The keys of all events in a group are merged into a single sorted list instead.
 	Any bool
 }
 
@@ -34,7 +35,7 @@ func (d EventMetaKey) ColumnImported() string {
 // Expression implements the Dimension interface.
 func (d EventMetaKey) Expression(_ *DimensionExpressionOptions) string {
 	if d.Any {
-		return "any(JSONAllPaths(meta_data))"
+		return "arraySort(groupUniqArrayArray(JSONAllPaths(meta_data)))"
 	}
 
 	return "JSONAllPaths(meta_data)"

@@ -1,5 +1,9 @@
 # Changelog
 
+## 7.3.2
+
+* fixed grouping metadata keys for the event name
+
 ## 7.3.1
 
 * fixed use of any() when filtering for the referrer

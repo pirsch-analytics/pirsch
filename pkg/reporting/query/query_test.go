@@ -1259,9 +1259,45 @@ func TestQueryEventListMetaDataKeysAny(t *testing.T) {
 	assert.Equal(t, uint64(3), r.Results[0].MetricValues[2])
 	assert.Equal(t, float64(1), r.Results[0].MetricValues[3])
 	assert.Equal(t, "Contact Button", r.Results[0].DimensionValues[0])
-	assert.Contains(t, r.Results[0].DimensionValues[1], "position") // maybe also label, but this is unknown
-	assert.Contains(t, r.Results[0].DimensionValues[1], "price")
+	assert.Equal(t, []string{"ab-test", "label", "position", "price"}, r.Results[0].DimensionValues[1])
 	assert.InDelta(t, 64.143, r.Results[0].DimensionValues[2].(float64), 0.01)
+}
+
+func TestQueryEventListMetaDataKeysAnyNoDuplicates(t *testing.T) {
+	// the same event is sent with different metadata keys and must not be listed multiple times
+	loadTestData(t, []string{
+		"simple bounced + event (non-interactive)",
+		"three page views + event",
+		"referrer reset",
+	})
+	q, from, to := newQuery()
+	req := request.Request{
+		SiteID: 1,
+		Period: request.Period{
+			From:     from,
+			To:       to,
+			Timezone: time.UTC,
+		},
+		Dimensions: []dimensions.Dimension{
+			dimensions.Event{},
+			dimensions.EventMetaKey{Any: true},
+		},
+		Metrics: []metrics.Metric{
+			metrics.Events{},
+			metrics.Visitors{},
+		},
+		OrderBy: []request.OrderBy{
+			{Metric: metrics.Visitors{}, Direction: request.DirectionDESC},
+		},
+	}
+	assert.Empty(t, req.Validate())
+	r := q.Run(req)
+	assert.Empty(t, r.Meta.Errors)
+	assert.Len(t, r.Results, 1)
+	assert.Equal(t, "Contact Button", r.Results[0].DimensionValues[0])
+	assert.Equal(t, []string{"ab-test", "label", "position", "price"}, r.Results[0].DimensionValues[1])
+	assert.Equal(t, uint64(3), r.Results[0].MetricValues[0])
+	assert.Equal(t, uint64(3), r.Results[0].MetricValues[1])
 }
 
 func TestQueryEventMetaDataFilterKey(t *testing.T) {
