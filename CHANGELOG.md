@@ -3,6 +3,7 @@
 ## 7.4.0
 
 * added DryRunFunnelNext to query builder
+* updated dependencies
 
 ## 7.3.2
 
