@@ -59,6 +59,17 @@ func (d Minute) Numeric() bool {
 	return false
 }
 
+// Fill implements the TimeDimension interface.
+func (d Minute) Fill(options *DimensionExpressionOptions, includeTime bool) string {
+	tz := options.timezone()
+
+	if includeTime {
+		return fmt.Sprintf("WITH FILL FROM toStartOfMinute(toDateTime(?, '%s')) TO toDateTime(?, '%s') STEP INTERVAL 1 MINUTE", tz, tz)
+	}
+
+	return fmt.Sprintf("WITH FILL FROM toStartOfDay(toDateTime(?, '%s')) TO toStartOfDay(toDateTime(?, '%s')) + INTERVAL 1 DAY STEP INTERVAL 1 MINUTE", tz, tz)
+}
+
 // String implements the Dimension interface.
 func (d Minute) String() string {
 	return "minute"

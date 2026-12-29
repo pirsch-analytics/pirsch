@@ -59,6 +59,12 @@ func (d Year) Numeric() bool {
 	return false
 }
 
+// Fill implements the TimeDimension interface.
+func (d Year) Fill(options *DimensionExpressionOptions, _ bool) string {
+	tz := options.timezone()
+	return fmt.Sprintf("WITH FILL FROM toStartOfYear(toDate(?, '%s')) TO toDate(?, '%s') + INTERVAL 1 DAY STEP INTERVAL 1 YEAR", tz, tz)
+}
+
 // String implements the Dimension interface.
 func (d Year) String() string {
 	return "year"

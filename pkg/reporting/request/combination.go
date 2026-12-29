@@ -172,19 +172,12 @@ func (r *Request) selectFields(table string, selectMetrics []metrics.Metric) []s
 		shadows := expression != ""
 
 		switch dim := d.(type) {
-		case dimensions.Start, dimensions.Time:
-			// the timezone conversion keeps the type and value
-			shadows = false
-		case dimensions.Referrer:
-			shadows = dim.Any
-		case dimensions.EventMeta:
+		case dimensions.Start, dimensions.Time, dimensions.Referrer:
+			// the timezone conversion and fallback to the referrer name keep the type and value
+			shadows = dimensions.IsAggregated(d)
+		case dimensions.EventMetaDimension:
 			// values are selected from a subcolumn and cast depending on the path, type, and function
-			if dim.Path != "" {
-				expression = "meta_data.value"
-				args = []any{dim}
-			}
-		case dimensions.EventMetaValue:
-			if dim.Path != "" {
+			if dim.MetaPath() != "" {
 				expression = "meta_data.value"
 				args = []any{dim}
 			}
@@ -236,7 +229,7 @@ func isRequiredMetric(value, required any) bool {
 		return false
 	}
 
-	r := requiredMetric(m)
+	r := metrics.Required(m)
 	return r != nil && reflect.TypeOf(r) == reflect.TypeOf(required)
 }
 

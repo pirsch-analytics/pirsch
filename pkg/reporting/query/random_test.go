@@ -391,23 +391,6 @@ func (g *randomRequestGenerator) operator(d dimensions.Dimension) request.Operat
 		request.OperatorContainsNot, request.OperatorMatches, request.OperatorMatchesNot})
 }
 
-func (g *randomRequestGenerator) requiredMetric(m metrics.Metric) metrics.Metric {
-	switch m.(type) {
-	case metrics.CR, metrics.RelativeVisitors:
-		return metrics.Visitors{}
-	case metrics.BounceRate:
-		return metrics.Bounces{}
-	case metrics.EntryRate:
-		return metrics.Entries{}
-	case metrics.ExitRate:
-		return metrics.Exits{}
-	case metrics.RelativeViews:
-		return metrics.PageViews{}
-	}
-
-	return nil
-}
-
 func (g *randomRequestGenerator) request() request.Request {
 	req := request.Request{
 		SiteID:  1,
@@ -425,7 +408,7 @@ func (g *randomRequestGenerator) request() request.Request {
 		m := g.metric()
 		req.Metrics = append(req.Metrics, m)
 
-		if required := g.requiredMetric(m); required != nil && g.chance(80) {
+		if required := metrics.Required(m); required != nil && g.chance(80) {
 			req.Metrics = append(req.Metrics, required)
 		}
 	}

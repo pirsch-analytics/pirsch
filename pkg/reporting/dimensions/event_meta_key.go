@@ -61,6 +61,11 @@ func (d EventMetaKey) Numeric() bool {
 	return false
 }
 
+// Aggregated implements the AggregatedDimension interface.
+func (d EventMetaKey) Aggregated() bool {
+	return d.Any
+}
+
 // String implements the Dimension interface.
 func (d EventMetaKey) String() string {
 	return "event_meta_key"

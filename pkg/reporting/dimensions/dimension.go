@@ -40,6 +40,46 @@ type Dimension interface {
 	String() string
 }
 
+// AggregatedDimension is an optional interface for a Dimension that can be selected using an aggregation,
+// instead of grouping the results by it.
+type AggregatedDimension interface {
+	// Aggregated returns true if the Dimension is selected using an aggregation.
+	Aggregated() bool
+}
+
+// TimeDimension is an optional interface for a Dimension that orders results chronologically.
+type TimeDimension interface {
+	// Fill returns the SQL to fill gaps between the start and end of the period, which are passed as arguments.
+	// An empty string is returned if gaps cannot be filled.
+	Fill(options *DimensionExpressionOptions, includeTime bool) string
+}
+
+// EventMetaDimension is an optional interface for a Dimension that selects a value from the event metadata.
+type EventMetaDimension interface {
+	Dimension
+
+	// MetaPath returns the path to the value within the event metadata.
+	MetaPath() string
+
+	// MetaColumnName returns the custom column name for the value.
+	MetaColumnName() string
+
+	// Select returns the SQL select expression for the value at given SQL JSON path.
+	Select(path string) string
+}
+
+// IsAggregated returns true if the Dimension is selected using an aggregation.
+func IsAggregated(d Dimension) bool {
+	a, ok := d.(AggregatedDimension)
+	return ok && a.Aggregated()
+}
+
+// IsTime returns true if the Dimension orders results chronologically.
+func IsTime(d Dimension) bool {
+	_, ok := d.(TimeDimension)
+	return ok
+}
+
 // DimensionExpressionOptions are the options for the Dimension.Expression.
 type DimensionExpressionOptions struct {
 	// Table is the table for the Dimension.Expression.
@@ -50,6 +90,15 @@ type DimensionExpressionOptions struct {
 
 	// WeekdayMode sets the start day of the week.
 	WeekdayMode int
+}
+
+// timezone returns the name of the timezone or UTC if not set.
+func (o *DimensionExpressionOptions) timezone() string {
+	if o == nil || o.Timezone == nil {
+		return time.UTC.String()
+	}
+
+	return o.Timezone.String()
 }
 
 // String implements the fmt.Stringer interface.

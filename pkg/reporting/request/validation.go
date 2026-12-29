@@ -49,11 +49,8 @@ func validateDimensions(requestDimensions []dimensions.Dimension) []error {
 }
 
 func validateDimension(d dimensions.Dimension) error {
-	switch dim := d.(type) {
-	case dimensions.EventMeta:
-		return validateEventMetaFields(dim.Path, dim.ColumnName)
-	case dimensions.EventMetaValue:
-		return validateEventMetaFields(dim.Path, dim.ColumnName)
+	if meta, ok := d.(dimensions.EventMetaDimension); ok {
+		return validateEventMetaFields(meta.MetaPath(), meta.MetaColumnName())
 	}
 
 	return nil
@@ -102,7 +99,7 @@ func validateMetrics(requestMetrics []metrics.Metric) []error {
 			continue
 		}
 
-		if required := requiredMetric(m); required != nil {
+		if required := metrics.Required(m); required != nil {
 			if !slices.ContainsFunc(requestMetrics, func(other metrics.Metric) bool {
 				return other != nil && reflect.TypeOf(other) == reflect.TypeOf(required)
 			}) {
@@ -112,24 +109,6 @@ func validateMetrics(requestMetrics []metrics.Metric) []error {
 	}
 
 	return errs
-}
-
-// requiredMetric returns the metric the given metric is calculated from (by referencing its column) or nil.
-func requiredMetric(m metrics.Metric) metrics.Metric {
-	switch m.(type) {
-	case metrics.CR, metrics.RelativeVisitors:
-		return metrics.Visitors{}
-	case metrics.BounceRate:
-		return metrics.Bounces{}
-	case metrics.EntryRate:
-		return metrics.Entries{}
-	case metrics.ExitRate:
-		return metrics.Exits{}
-	case metrics.RelativeViews:
-		return metrics.PageViews{}
-	}
-
-	return nil
 }
 
 func validateFilterValues(filter Filter) []error {
@@ -191,7 +170,7 @@ func validateFilterDimension(d dimensions.Dimension) error {
 
 func validateFilterValueTypes(filter Filter) []error {
 	switch filter.Dimension.(type) {
-	case dimensions.EventMeta, dimensions.EventMetaValue, dimensions.EventMetaKey:
+	case dimensions.EventMetaDimension, dimensions.EventMetaKey:
 		// values are converted or validated separately
 		return nil
 	}
@@ -312,8 +291,7 @@ func validateFilterOperator(filter Filter) []error {
 			errs = append(errs, err)
 		}
 	} else if filter.Operator.IsComparison() {
-		switch filter.Dimension.(type) {
-		case dimensions.EventMeta, dimensions.EventMetaValue:
+		if _, ok := filter.Dimension.(dimensions.EventMetaDimension); ok {
 			// metadata is compared numerically
 			if _, err := filter.FloatValues(); err != nil {
 				errs = append(errs, err)

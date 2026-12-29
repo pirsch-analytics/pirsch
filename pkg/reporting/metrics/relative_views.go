@@ -45,6 +45,11 @@ func (m RelativeViews) Zero() any {
 	return float64(0)
 }
 
+// Requires implements the DependentMetric interface.
+func (m RelativeViews) Requires() Metric {
+	return PageViews{}
+}
+
 // String implements the Metric interface.
 func (m RelativeViews) String() string {
 	return "relative_views"

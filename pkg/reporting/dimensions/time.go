@@ -59,6 +59,12 @@ func (d Time) Numeric() bool {
 	return false
 }
 
+// Fill implements the TimeDimension interface.
+func (d Time) Fill(_ *DimensionExpressionOptions, _ bool) string {
+	// gaps cannot be filled for the exact time
+	return ""
+}
+
 // String implements the Dimension interface.
 func (d Time) String() string {
 	return "time"

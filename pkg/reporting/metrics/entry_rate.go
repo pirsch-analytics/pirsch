@@ -45,6 +45,11 @@ func (m EntryRate) Zero() any {
 	return float64(0)
 }
 
+// Requires implements the DependentMetric interface.
+func (m EntryRate) Requires() Metric {
+	return Entries{}
+}
+
 // String implements the Metric interface.
 func (m EntryRate) String() string {
 	return "entry_rate"

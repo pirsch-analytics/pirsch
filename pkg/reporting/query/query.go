@@ -517,33 +517,10 @@ func (q *Query) runWithComparison(req request.Request, currentReport *report.Rep
 	// determine if the results should be merged in order (positionally) or by keys
 	mergeInOrder := false
 
-	if len(req.OrderBy) > 0 && req.OrderBy[0].Dimension != nil {
-		switch req.OrderBy[0].Dimension.(type) {
-		case dimensions.Time,
-			dimensions.Start,
-			dimensions.Day,
-			dimensions.Week,
-			dimensions.Month,
-			dimensions.Year,
-			dimensions.Hour:
-			allTime := true
-
-			for _, d := range req.Dimensions {
-				switch d.(type) {
-				case dimensions.Time,
-					dimensions.Start,
-					dimensions.Day,
-					dimensions.Week,
-					dimensions.Month,
-					dimensions.Year,
-					dimensions.Hour:
-				default:
-					allTime = false
-				}
-			}
-
-			mergeInOrder = allTime
-		}
+	if len(req.OrderBy) > 0 && req.OrderBy[0].Dimension != nil && dimensions.IsTime(req.OrderBy[0].Dimension) {
+		mergeInOrder = !slices.ContainsFunc(req.Dimensions, func(d dimensions.Dimension) bool {
+			return !dimensions.IsTime(d)
+		})
 	}
 
 	// get results ignoring pagination and possibly order by
@@ -1516,7 +1493,7 @@ func (q *Query) buildQueryWithFilterDimensions(req request.Request) []dimensions
 	groupBy := make([]dimensions.Dimension, 0, len(req.Dimensions))
 
 	for _, d := range req.Dimensions {
-		if _, ok := d.(dimensions.Path); ok || !slices.Contains(d.Table(), pkg.TablePageViews) || q.isAggregatedDimension(d) {
+		if _, ok := d.(dimensions.Path); ok || !slices.Contains(d.Table(), pkg.TablePageViews) || dimensions.IsAggregated(d) {
 			continue
 		}
 
@@ -1524,20 +1501,6 @@ func (q *Query) buildQueryWithFilterDimensions(req request.Request) []dimensions
 	}
 
 	return groupBy
-}
-
-// isAggregatedDimension returns true if the dimension is selected using an aggregation instead of being grouped by.
-func (q *Query) isAggregatedDimension(d dimensions.Dimension) bool {
-	switch dim := d.(type) {
-	case dimensions.Country:
-		return dim.Any
-	case dimensions.Region:
-		return dim.Any
-	case dimensions.Referrer:
-		return dim.Any
-	}
-
-	return false
 }
 
 func (q *Query) buildQuerySelect(req request.Request) (string, []any) {
@@ -1585,26 +1548,15 @@ func (q *Query) buildQuerySelectColumn(dimension dimensions.Dimension, location 
 		WeekdayMode: int(weekdayMode),
 	}
 
-	switch d := dimension.(type) {
-	case dimensions.EventMeta:
-		if d.Path != "" {
-			return d.Select(q.buildQueryFilterJSONPath(d.Path))
-		}
-
-		return fmt.Sprintf("%s %s", dimension.Expression(&options), dimension.Column(q.primaryTable))
-	case dimensions.EventMetaValue:
-		if d.Path != "" {
-			return d.Select(q.buildQueryFilterJSONPath(d.Path))
-		}
-
-		return fmt.Sprintf("%s %s", dimension.Expression(&options), dimension.Column(q.primaryTable))
-	default:
-		if dimension.Expression(&options) != "" {
-			return fmt.Sprintf("%s %s", dimension.Expression(&options), dimension.Column(q.primaryTable))
-		}
-
-		return dimension.Column(q.primaryTable)
+	if d, ok := dimension.(dimensions.EventMetaDimension); ok && d.MetaPath() != "" {
+		return d.Select(q.buildQueryFilterJSONPath(d.MetaPath()))
 	}
+
+	if dimension.Expression(&options) != "" {
+		return fmt.Sprintf("%s %s", dimension.Expression(&options), dimension.Column(q.primaryTable))
+	}
+
+	return dimension.Column(q.primaryTable)
 }
 
 func (q *Query) buildQueryFrom(table string, sample uint) string {
@@ -1885,8 +1837,7 @@ func (q *Query) buildQueryFilterColumn(req request.Request, table string, filter
 	default:
 		expression, args := q.buildQueryWhereColumn(table, filter)
 
-		switch filter.Dimension.(type) {
-		case dimensions.EventMeta, dimensions.EventMetaValue:
+		if _, ok := filter.Dimension.(dimensions.EventMetaDimension); ok {
 			if filter.Operator.IsComparison() {
 				// metadata is compared as a number, non-numeric values are NULL and won't match
 				expression = fmt.Sprintf("toFloat64OrNull(%s)", expression)
@@ -1894,18 +1845,16 @@ func (q *Query) buildQueryFilterColumn(req request.Request, table string, filter
 				if values, err := filter.FloatValues(); err == nil {
 					filter.Values = values
 				}
+			} else {
+				// metadata is compared as a string
+				values := make([]any, 0, len(filter.Values))
 
-				break
+				for _, v := range filter.Values {
+					values = append(values, fmt.Sprint(v))
+				}
+
+				filter.Values = values
 			}
-
-			// metadata is compared as a string
-			values := make([]any, 0, len(filter.Values))
-
-			for _, v := range filter.Values {
-				values = append(values, fmt.Sprint(v))
-			}
-
-			filter.Values = values
 		}
 
 		if filter.Dimension.Numeric() {
@@ -2113,10 +2062,8 @@ func (q *Query) buildQueryWhereColumn(table string, filter request.Filter) (stri
 	switch d := filter.Dimension.(type) {
 	case dimensions.TagValue:
 		return fmt.Sprintf("%s[?]", q.buildQualifiedColumn(table, "tags")), []any{d.Key}
-	case dimensions.EventMeta:
-		return q.buildQueryWhereEventMetaColumn(table, d.Path), nil
-	case dimensions.EventMetaValue:
-		return q.buildQueryWhereEventMetaColumn(table, d.Path), nil
+	case dimensions.EventMetaDimension:
+		return q.buildQueryWhereEventMetaColumn(table, d.MetaPath()), nil
 	case dimensions.EventMetaKey:
 		return q.buildQualifiedColumn(table, "meta_data"), nil
 	case dimensions.Referrer:
@@ -2179,34 +2126,8 @@ func (q *Query) buildQueryGroupBy(d []dimensions.Dimension) string {
 		fields := make([]string, 0, len(d))
 
 		for _, dimension := range d {
-			column := ""
-
-			if eventMeta, ok := dimension.(dimensions.EventMeta); ok {
-				if eventMeta.Function == dimensions.EventMetaFunctionNone {
-					column = eventMeta.Column("")
-				}
-			} else if eventMetaKey, ok := dimension.(dimensions.EventMetaKey); ok {
-				if !eventMetaKey.Any {
-					column = dimension.Column(q.primaryTable)
-				}
-			} else if country, ok := dimension.(dimensions.Country); ok {
-				if !country.Any {
-					column = dimension.Column(q.primaryTable)
-				}
-			} else if region, ok := dimension.(dimensions.Region); ok {
-				if !region.Any {
-					column = dimension.Column(q.primaryTable)
-				}
-			} else if referrer, ok := dimension.(dimensions.Referrer); ok {
-				if !referrer.Any {
-					column = dimension.Column(q.primaryTable)
-				}
-			} else {
-				column = dimension.Column(q.primaryTable)
-			}
-
-			if column != "" {
-				fields = append(fields, column)
+			if !dimensions.IsAggregated(dimension) {
+				fields = append(fields, dimension.Column(q.primaryTable))
 			}
 		}
 
@@ -2271,35 +2192,21 @@ func (q *Query) buildQueryWithFill(req request.Request, dimension dimensions.Dim
 		return "", nil
 	}
 
-	tz := q.timezoneName(req.Period)
-
 	// use wall clock, so that it won't be converted by the driver
 	args := []any{
 		req.Period.From.Format(time.DateTime),
 		req.Period.To.Format(time.DateTime),
 	}
 
-	switch dimension.(type) {
-	case dimensions.Minute:
-		if req.Period.IncludeTime {
-			return fmt.Sprintf("WITH FILL FROM toStartOfMinute(toDateTime(?, '%s')) TO toDateTime(?, '%s') STEP INTERVAL 1 MINUTE", tz, tz), args
-		}
+	if d, ok := dimension.(dimensions.TimeDimension); ok {
+		fill := d.Fill(&dimensions.DimensionExpressionOptions{
+			Timezone:    req.Period.Timezone,
+			WeekdayMode: int(req.Period.WeekdayMode),
+		}, req.Period.IncludeTime)
 
-		return fmt.Sprintf("WITH FILL FROM toStartOfDay(toDateTime(?, '%s')) TO toStartOfDay(toDateTime(?, '%s')) + INTERVAL 1 DAY STEP INTERVAL 1 MINUTE", tz, tz), args
-	case dimensions.Hour:
-		if req.Period.IncludeTime {
-			return fmt.Sprintf("WITH FILL FROM toStartOfHour(toDateTime(?, '%s')) TO toDateTime(?, '%s') STEP INTERVAL 1 HOUR", tz, tz), args
+		if fill != "" {
+			return fill, args
 		}
-
-		return fmt.Sprintf("WITH FILL FROM toStartOfDay(toDateTime(?, '%s')) TO toStartOfDay(toDateTime(?, '%s')) + INTERVAL 1 DAY STEP INTERVAL 1 HOUR", tz, tz), args
-	case dimensions.Day:
-		return fmt.Sprintf("WITH FILL FROM toDate(?, '%s') TO toDate(?, '%s') + INTERVAL 1 DAY STEP INTERVAL 1 DAY", tz, tz), args
-	case dimensions.Week:
-		return fmt.Sprintf("WITH FILL FROM toStartOfWeek(toDate(?, '%s'), %d) TO toDate(?, '%s') + INTERVAL 1 DAY STEP INTERVAL 1 WEEK", tz, req.Period.WeekdayMode, tz), args
-	case dimensions.Month:
-		return fmt.Sprintf("WITH FILL FROM toStartOfMonth(toDate(?, '%s')) TO toDate(?, '%s') + INTERVAL 1 DAY STEP INTERVAL 1 MONTH", tz, tz), args
-	case dimensions.Year:
-		return fmt.Sprintf("WITH FILL FROM toStartOfYear(toDate(?, '%s')) TO toDate(?, '%s') + INTERVAL 1 DAY STEP INTERVAL 1 YEAR", tz, tz), args
 	}
 
 	return "", nil

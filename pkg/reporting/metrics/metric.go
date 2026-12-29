@@ -34,6 +34,22 @@ type Metric interface {
 	String() string
 }
 
+// DependentMetric is an optional interface for a Metric that is calculated from another Metric by referencing its column.
+// The required Metric must be part of the same request.
+type DependentMetric interface {
+	// Requires returns the Metric this Metric is calculated from.
+	Requires() Metric
+}
+
+// Required returns the Metric the given Metric is calculated from or nil.
+func Required(m Metric) Metric {
+	if d, ok := m.(DependentMetric); ok {
+		return d.Requires()
+	}
+
+	return nil
+}
+
 // MetricExpressionOptions are the options for the Metric.Expression.
 type MetricExpressionOptions struct {
 	// Table is the database table the Metric is selected from.
