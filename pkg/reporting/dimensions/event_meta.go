@@ -61,7 +61,7 @@ func (d EventMeta) Column(_ string) string {
 		return d.ColumnName
 	}
 
-	return ""
+	return "meta_data_value"
 }
 
 // ColumnImported implements the Dimension interface.

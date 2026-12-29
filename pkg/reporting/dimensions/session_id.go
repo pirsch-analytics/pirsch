@@ -49,7 +49,7 @@ func (d SessionID) ScanType() any {
 
 // Numeric implements the Dimension interface.
 func (d SessionID) Numeric() bool {
-	return false
+	return true
 }
 
 // String implements the Dimension interface.

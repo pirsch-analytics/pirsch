@@ -21,14 +21,7 @@ import (
 	"github.com/pirsch-analytics/pirsch/v7/pkg/reporting/request"
 )
 
-var (
-	tablePriority = map[string]int{
-		pkg.TableSessions:  1,
-		pkg.TablePageViews: 2,
-		pkg.TableEvents:    2,
-	}
-	likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
-)
+var likeEscaper = strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`)
 
 type joinQueries struct {
 	primaryQuery        string
@@ -53,7 +46,6 @@ type Query struct {
 	importedTable                 string
 	funnelTimeColumn              string
 	funnelTimeAggregationFunction string
-	funnel                        bool
 	funnelReverse                 bool
 	funnelConsecutive             bool
 	joinStep                      int
@@ -311,7 +303,6 @@ func (q *Query) buildFunnelStepQuery(req request.FunnelRequest, stepIndex int, s
 		Options:    req.Options,
 	}
 	query := NewQuery(q.db)
-	query.funnel = true
 
 	if errs := query.prepare(&r); errs != nil {
 		return "", nil, fmt.Errorf("funnel step %d: %w", stepIndex+1, errors.Join(errs...))
@@ -417,13 +408,7 @@ func (q *Query) prepare(req *request.Request) []error {
 		return errs
 	}
 
-	q.resolvePrimaryTable(*req)
-
-	if !q.funnel && !q.useImportedStatistics(*req) {
-		q.preferPageViewsTable(*req)
-	}
-
-	q.resolveJoinTable(*req)
+	q.primaryTable, q.joinTable = req.Tables()
 
 	if err := q.prepareImported(req); err != nil {
 		return []error{err}
@@ -857,169 +842,6 @@ func (q *Query) zeroValues(metrics []metrics.Metric) []any {
 	return zeroValues
 }
 
-func (q *Query) resolvePrimaryTable(req request.Request) {
-	// dimensions drive the primary table
-	if len(req.Dimensions) > 0 {
-		q.primaryTable = q.resolveBestTable(q.dimensionTables(req.Dimensions))
-		return
-	}
-
-	// no dimensions, use metrics instead
-	if len(req.Metrics) > 0 {
-		q.primaryTable = q.resolveBestTable(q.metricTables(req.Metrics))
-		return
-	}
-
-	// fall back to sessions for simple queries
-	q.primaryTable = pkg.TableSessions
-}
-
-func (q *Query) preferPageViewsTable(req request.Request) {
-	if q.primaryTable != pkg.TableSessions {
-		return
-	}
-
-	for _, d := range req.Dimensions {
-		if !slices.Contains(d.Table(), pkg.TablePageViews) {
-			return
-		}
-	}
-
-	pageViews := false
-
-	for _, m := range req.Metrics {
-		switch metric := m.(type) {
-		case metrics.PageViews:
-			if metric.Max {
-				return
-			}
-
-			pageViews = true
-		case metrics.RelativeViews, metrics.AvgTimeOnPage:
-			pageViews = true
-		}
-
-		if !slices.Contains(m.Table(), pkg.TablePageViews) && m.JoinTable() != pkg.TableSessions {
-			return
-		}
-	}
-
-	if !pageViews {
-		return
-	}
-
-	for _, f := range req.Filter {
-		table, err := q.filterTable(f)
-
-		if err == nil && table == pkg.TablePageViews {
-			q.primaryTable = pkg.TablePageViews
-			return
-		}
-	}
-}
-
-func (q *Query) resolveBestTable(tableSets [][]string) string {
-	candidates := []string{pkg.TableSessions, pkg.TablePageViews, pkg.TableEvents}
-	valid := make([]string, 0, len(candidates))
-
-	for _, candidate := range candidates {
-		satisfiesAll := true
-
-		for _, tables := range tableSets {
-			if !slices.Contains(tables, candidate) {
-				satisfiesAll = false
-				break
-			}
-		}
-
-		if satisfiesAll {
-			valid = append(valid, candidate)
-		}
-	}
-
-	if len(valid) == 0 {
-		// no single table works, use the highest priority preferred table
-		preferred := make([]string, 0, len(tableSets))
-
-		for _, tables := range tableSets {
-			if len(tables) > 0 {
-				preferred = append(preferred, tables[0])
-			}
-		}
-
-		return q.highestPriorityTable(preferred)
-	}
-
-	if len(valid) == 1 {
-		return valid[0]
-	}
-
-	// multiple tables satisfy all dimensions, prefer the one most dimensions
-	// list as their first choice (preferred table)
-	score := make(map[string]int, len(valid))
-
-	for _, tables := range tableSets {
-		if len(tables) > 0 && slices.Contains(valid, tables[0]) {
-			score[tables[0]]++
-		}
-	}
-
-	best := valid[0]
-
-	for _, t := range valid[1:] {
-		if score[t] > score[best] {
-			best = t
-		}
-	}
-
-	return best
-}
-
-func (q *Query) highestPriorityTable(tables []string) string {
-	table := pkg.TableSessions
-	priority := 0
-
-	for _, t := range tables {
-		if p := tablePriority[t]; p > priority {
-			table = t
-			priority = p
-		}
-	}
-
-	return table
-}
-
-func (q *Query) dimensionTables(dimensions []dimensions.Dimension) [][]string {
-	tables := make([][]string, 0, len(dimensions))
-
-	for _, d := range dimensions {
-		tables = append(tables, d.Table())
-	}
-
-	return tables
-}
-
-func (q *Query) metricTables(metrics []metrics.Metric) [][]string {
-	tables := make([][]string, 0, len(metrics))
-
-	for _, m := range metrics {
-		tables = append(tables, m.Table())
-	}
-
-	return tables
-}
-
-func (q *Query) resolveJoinTable(req request.Request) {
-	for _, m := range req.Metrics {
-		joinTable := m.JoinTable()
-
-		if joinTable != "" && joinTable != q.primaryTable {
-			q.joinTable = joinTable
-			return
-		}
-	}
-}
-
 func (q *Query) resolveImportedTable(req request.Request) error {
 	candidates := slices.Clone(pkg.ImportedTables)
 
@@ -1039,7 +861,7 @@ func (q *Query) resolveImportedTable(req request.Request) error {
 
 func (q *Query) checkFilterImportedTable(filter []request.Filter) error {
 	for _, f := range filter {
-		if !slices.Contains(f.Dimension.TableImported(), q.importedTable) {
+		if len(f.Filter) == 0 && f.Dimension != nil && !slices.Contains(f.Dimension.TableImported(), q.importedTable) {
 			return fmt.Errorf("filter dimension '%s' does not apply to imported statistics table '%s'", f.Dimension, q.importedTable)
 		}
 
@@ -1308,91 +1130,7 @@ func (q *Query) classifyFilter(filter request.Filter) error {
 }
 
 func (q *Query) filterTable(filter request.Filter) (string, error) {
-	// leaf node, dimension must be set
-	if len(filter.Filter) == 0 {
-		if filter.Dimension == nil {
-			return "", nil
-		}
-
-		tables := filter.Dimension.Table()
-
-		if slices.Contains(tables, q.primaryTable) {
-			return q.primaryTable, nil
-		}
-
-		return tables[0], nil
-	}
-
-	// logical group, collect tables from all children
-	childTables := make(map[string]bool)
-
-	for _, child := range filter.Filter {
-		table, err := q.filterTable(child)
-
-		if err != nil {
-			return "", err
-		}
-
-		if table != "" {
-			childTables[table] = true
-		}
-	}
-
-	if len(childTables) == 0 {
-		return "", nil
-	}
-
-	// multiple tables in one logical group is only safe for AND at the top level
-	if len(childTables) > 1 {
-		// check if children are compatible with a single shared table
-		sharedTable := q.findSharedTable(filter.Filter)
-
-		if sharedTable != "" {
-			return sharedTable, nil
-		}
-
-		if filter.Operator == request.OperatorGroupOr || filter.Operator == request.OperatorGroupNot {
-			tables := make([]string, 0, len(childTables))
-
-			for t := range childTables {
-				tables = append(tables, t)
-			}
-
-			return "", fmt.Errorf("cannot mix dimensions from different tables (%s) within an OR/NOT filter group", strings.Join(tables, ", "))
-		}
-
-		return "", nil
-	}
-
-	// all leaves on the same table
-	for t := range childTables {
-		return t, nil
-	}
-
-	return "", nil
-}
-
-func (q *Query) findSharedTable(filter []request.Filter) string {
-	// collect all table sets from leaf dimensions in the group
-	tableSets := q.collectLeafTableSets(filter)
-
-	if len(tableSets) == 0 {
-		return ""
-	}
-
-	// try primary table first
-	if q.allCompatible(tableSets, q.primaryTable) {
-		return q.primaryTable
-	}
-
-	// try other tables in priority order
-	for _, candidate := range []string{pkg.TablePageViews, pkg.TableEvents, pkg.TableSessions} {
-		if candidate != q.primaryTable && q.allCompatible(tableSets, candidate) {
-			return candidate
-		}
-	}
-
-	return ""
+	return filter.Table(q.primaryTable)
 }
 
 func (q *Query) collectLeafTableSets(filter []request.Filter) [][]string {
@@ -1549,13 +1287,9 @@ func (q *Query) buildQueryImported(req request.Request) (string, []any) {
 
 	for _, m := range req.Metrics {
 		expression := m.ExpressionImported()
-		column := m.ColumnImported()
 
-		// use the native column name for metrics that are not available in imported statistics,
-		// so that they can be referenced in the union and order by clause
-		if column == "" {
-			column = m.Column()
-		}
+		// use the native column name, so that the metric can be referenced in the union and order by clause
+		column := m.Column()
 
 		if expression == "" {
 			fields = append(fields, fmt.Sprintf("%s %s", q.buildZeroLiteral(m.Zero()), column))
@@ -1647,7 +1381,6 @@ func (q *Query) buildQueryWith(req request.Request) (string, []any) {
 	var query strings.Builder
 	args := make([]any, 0)
 	whereQuery, whereArgs := q.buildQueryWhere(req)
-	args = append(args, whereArgs...)
 
 	// filter dimensions to group by
 	groupBy := q.buildQueryWithFilterDimensions(req)
@@ -1655,7 +1388,10 @@ func (q *Query) buildQueryWith(req request.Request) (string, []any) {
 
 	for _, d := range groupBy {
 		fields = append(fields, q.buildQuerySelectColumn(d, req.Period.Timezone, req.Period.WeekdayMode))
+		args = append(args, d.Args()...)
 	}
+
+	args = append(args, whereArgs...)
 
 	selectFields := strings.Join(fields, ", ")
 
@@ -1780,7 +1516,7 @@ func (q *Query) buildQueryWithFilterDimensions(req request.Request) []dimensions
 	groupBy := make([]dimensions.Dimension, 0, len(req.Dimensions))
 
 	for _, d := range req.Dimensions {
-		if _, ok := d.(dimensions.Path); ok || !slices.Contains(d.Table(), pkg.TablePageViews) {
+		if _, ok := d.(dimensions.Path); ok || !slices.Contains(d.Table(), pkg.TablePageViews) || q.isAggregatedDimension(d) {
 			continue
 		}
 
@@ -1788,6 +1524,20 @@ func (q *Query) buildQueryWithFilterDimensions(req request.Request) []dimensions
 	}
 
 	return groupBy
+}
+
+// isAggregatedDimension returns true if the dimension is selected using an aggregation instead of being grouped by.
+func (q *Query) isAggregatedDimension(d dimensions.Dimension) bool {
+	switch dim := d.(type) {
+	case dimensions.Country:
+		return dim.Any
+	case dimensions.Region:
+		return dim.Any
+	case dimensions.Referrer:
+		return dim.Any
+	}
+
+	return false
 }
 
 func (q *Query) buildQuerySelect(req request.Request) (string, []any) {
@@ -2475,6 +2225,7 @@ func (q *Query) buildOrderBy(req request.Request) (string, []any) {
 
 	fields := make([]string, 0, len(req.OrderBy))
 	args := make([]any, 0)
+	columns := make([]string, 0, len(req.OrderBy))
 
 	for _, o := range req.OrderBy {
 		direction := o.Direction
@@ -2483,18 +2234,30 @@ func (q *Query) buildOrderBy(req request.Request) (string, []any) {
 			direction = request.DirectionDESC
 		}
 
-		field := ""
+		var column string
 
 		if o.Dimension != nil {
-			field = fmt.Sprintf("%s %s", o.Dimension.Column(q.primaryTable), direction)
+			column = o.Dimension.Column(q.primaryTable)
+		} else {
+			column = o.Metric.Column()
+		}
+
+		// ordering by the same column again has no effect
+		if slices.Contains(columns, column) {
+			continue
+		}
+
+		columns = append(columns, column)
+		field := fmt.Sprintf("%s %s", column, direction)
+
+		// gaps are only filled in ascending order, as the steps are positive
+		if o.Dimension != nil && direction == request.DirectionASC {
 			withFill, a := q.buildQueryWithFill(req, o.Dimension)
 
 			if withFill != "" {
 				field += " " + withFill
 				args = append(args, a...)
 			}
-		} else {
-			field = fmt.Sprintf("%s %s", o.Metric.Column(), direction)
 		}
 
 		fields = append(fields, field)

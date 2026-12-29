@@ -614,7 +614,7 @@ func TestQuerySessionsFiltered(t *testing.T) {
 	assert.Equal(t, "2026-01-01", args[1])
 	assert.Equal(t, "2026-01-31", args[2])
 	assert.Equal(t, "/", args[3])
-	assert.Equal(t, []any{pkg.PlatformDesktop, pkg.PlatformMobile}, args[4])
+	assert.Equal(t, []any{uint64(pkg.PlatformDesktop), uint64(pkg.PlatformMobile)}, args[4])
 	assert.Equal(t, uint64(1), args[5])
 	assert.Equal(t, "2026-01-01", args[6])
 	assert.Equal(t, "2026-01-31", args[7])
@@ -3113,7 +3113,7 @@ func TestQueryPlatformFilter(t *testing.T) {
 	assert.Equal(t, uint64(1), args[0])
 	assert.Equal(t, "2026-01-01", args[1])
 	assert.Equal(t, "2026-01-31", args[2])
-	assert.Equal(t, pkg.PlatformDesktop, args[3])
+	assert.Equal(t, uint64(pkg.PlatformDesktop), args[3])
 
 	// result dimensions and metrics
 	assert.Len(t, r.Results, 1)
@@ -3726,7 +3726,7 @@ func TestQueryListSessionBreakdownPageViews(t *testing.T) {
 	assert.Equal(t, "2026-01-01", args[1])
 	assert.Equal(t, "2026-01-31", args[2])
 	assert.Equal(t, uint64(3), args[3])
-	assert.Equal(t, uint32(3), args[4])
+	assert.Equal(t, uint64(3), args[4])
 
 	// result
 	assert.Len(t, r.Results, 3)
@@ -3844,7 +3844,7 @@ func TestQueryListSessionBreakdownEvents(t *testing.T) {
 	assert.Equal(t, "2026-01-01", args[1])
 	assert.Equal(t, "2026-01-31", args[2])
 	assert.Equal(t, uint64(3), args[3])
-	assert.Equal(t, uint32(3), args[4])
+	assert.Equal(t, uint64(3), args[4])
 
 	// result
 	assert.Len(t, r.Results, 1)
@@ -5061,7 +5061,7 @@ func TestQueryImportedReferrerFilterIncompatible(t *testing.T) {
 	req.Validate()
 	r := q.Run(req)
 	assert.Len(t, r.Meta.Errors, 1)
-	assert.Equal(t, errors.New("filter dimension 'country' does not apply to imported statistics table 'imported_referrer'"), r.Meta.Errors[0])
+	assert.Equal(t, errors.New("filter dimension 'country' cannot be used with imported statistics for the requested dimensions"), r.Meta.Errors[0])
 }
 
 func TestQueryImportedReferrerPeriod(t *testing.T) {
