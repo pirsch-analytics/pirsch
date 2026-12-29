@@ -198,7 +198,7 @@ func (q *Query) FunnelNext(req request.FunnelNextRequest) report.FunnelNextRepor
 		}
 	}
 
-	steps, stepArgs, err := q.prepareFunnelSteps(req.FunnelRequest, true)
+	actionsQuery, actionsArgs, totalsQuery, totalsArgs, err := q.prepareFunnelNext(req)
 
 	if err != nil {
 		return report.FunnelNextReport{
@@ -208,8 +208,6 @@ func (q *Query) FunnelNext(req request.FunnelNextRequest) report.FunnelNextRepor
 		}
 	}
 
-	actionsQuery, actionsArgs := q.buildFunnelNextActionsQuery(req, steps, stepArgs)
-	totalsQuery := q.buildFunnelNextTotalsQuery(len(req.Filter), steps)
 	r := report.FunnelNextReport{
 		Request: req,
 		Actions: make([]report.FunnelNextAction, 0),
@@ -220,7 +218,7 @@ func (q *Query) FunnelNext(req request.FunnelNextRequest) report.FunnelNextRepor
 		r.Actions, actionsErr = q.queryFunnelNextActions(req.Ctx, actionsQuery, actionsArgs)
 	})
 	wg.Go(func() {
-		totalsErr = q.db.QueryRow(req.Ctx, totalsQuery, stepArgs...).Scan(&r.Visitors, &r.NoFurtherAction)
+		totalsErr = q.db.QueryRow(req.Ctx, totalsQuery, totalsArgs...).Scan(&r.Visitors, &r.NoFurtherAction)
 	})
 	wg.Wait()
 
@@ -281,6 +279,21 @@ func (q *Query) DryRunFunnel(req request.FunnelRequest) (string, []any, []error)
 	}
 
 	return query, args, nil
+}
+
+// DryRunFunnelNext dry runs given request.FunnelNextRequest and returns the actions and totals query and arguments.
+func (q *Query) DryRunFunnelNext(req request.FunnelNextRequest) (string, []any, string, []any, []error) {
+	if errs := req.Validate(); errs != nil {
+		return "", nil, "", nil, errs
+	}
+
+	actionsQuery, actionsArgs, totalsQuery, totalsArgs, err := q.prepareFunnelNext(req)
+
+	if err != nil {
+		return "", nil, "", nil, []error{err}
+	}
+
+	return actionsQuery, actionsArgs, totalsQuery, totalsArgs, nil
 }
 
 func (q *Query) buildFunnelStepQuery(req request.FunnelRequest, stepIndex int, stepFilter []request.Filter) (string, []any, error) {
@@ -718,6 +731,18 @@ func (q *Query) prepareFunnelSteps(req request.FunnelRequest, next bool) (string
 	}
 
 	return query.String(), args, nil
+}
+
+func (q *Query) prepareFunnelNext(req request.FunnelNextRequest) (string, []any, string, []any, error) {
+	steps, stepArgs, err := q.prepareFunnelSteps(req.FunnelRequest, true)
+
+	if err != nil {
+		return "", nil, "", nil, err
+	}
+
+	actionsQuery, actionsArgs := q.buildFunnelNextActionsQuery(req, steps, stepArgs)
+	totalsQuery := q.buildFunnelNextTotalsQuery(len(req.Filter), steps)
+	return actionsQuery, actionsArgs, totalsQuery, stepArgs, nil
 }
 
 func (q *Query) buildFunnelActionsQuery(req request.FunnelRequest) (string, []any) {
