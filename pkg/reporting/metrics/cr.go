@@ -47,6 +47,11 @@ func (m CR) Zero() any {
 	return float64(0)
 }
 
+// Requires implements the DependentMetric interface.
+func (m CR) Requires() Metric {
+	return Visitors{}
+}
+
 // String implements the Metric interface.
 func (m CR) String() string {
 	return "cr"

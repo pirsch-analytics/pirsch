@@ -50,6 +50,10 @@ func (d TagValue) ExpressionImported(_ *DimensionExpressionOptions) string {
 
 // Args implements the Dimension interface.
 func (d TagValue) Args() []any {
+	if d.Key == "" {
+		return nil
+	}
+
 	return []any{d.Key}
 }
 

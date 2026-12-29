@@ -45,6 +45,11 @@ func (m ExitRate) Zero() any {
 	return float64(0)
 }
 
+// Requires implements the DependentMetric interface.
+func (m ExitRate) Requires() Metric {
+	return Exits{}
+}
+
 // String implements the Metric interface.
 func (m ExitRate) String() string {
 	return "exit_rate"

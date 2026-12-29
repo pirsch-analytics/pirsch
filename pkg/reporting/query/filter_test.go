@@ -67,8 +67,9 @@ func TestQueryBuildQueryFilterGroups(t *testing.T) {
 func TestQueryBuildQueryWhereEmptyFilter(t *testing.T) {
 	q := NewQuery(client)
 	req := request.Request{
-		SiteID: 1,
-		Period: request.Period{From: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)},
+		SiteID:  1,
+		Period:  request.Period{From: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)},
+		Metrics: []metrics.Metric{metrics.Visitors{}},
 		Filter: []request.Filter{
 			{Dimension: dimensions.Country{}},
 			{

@@ -61,7 +61,7 @@ func (d EventMeta) Column(_ string) string {
 		return d.ColumnName
 	}
 
-	return ""
+	return "meta_data_value"
 }
 
 // ColumnImported implements the Dimension interface.
@@ -144,6 +144,21 @@ func (d EventMeta) Select(path string) string {
 // Numeric implements the Dimension interface.
 func (d EventMeta) Numeric() bool {
 	return false
+}
+
+// Aggregated implements the AggregatedDimension interface.
+func (d EventMeta) Aggregated() bool {
+	return d.Function != EventMetaFunctionNone
+}
+
+// MetaPath implements the EventMetaDimension interface.
+func (d EventMeta) MetaPath() string {
+	return d.Path
+}
+
+// MetaColumnName implements the EventMetaDimension interface.
+func (d EventMeta) MetaColumnName() string {
+	return d.ColumnName
 }
 
 // String implements the Dimension interface.

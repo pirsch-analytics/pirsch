@@ -49,7 +49,7 @@ func (d Platform) ScanType() any {
 
 // Numeric implements the Dimension interface.
 func (d Platform) Numeric() bool {
-	return false
+	return true
 }
 
 // String implements the Dimension interface.

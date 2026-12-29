@@ -14,11 +14,20 @@ type PageViews struct {
 
 // Table implements the Metric interface.
 func (m PageViews) Table() []string {
+	if m.Max {
+		return []string{pkg.TableSessions}
+	}
+
 	return []string{pkg.TableSessions, pkg.TablePageViews}
 }
 
 // JoinTable implements the Metric interface.
 func (m PageViews) JoinTable() string {
+	// the maximum number of page views is only stored for sessions
+	if m.Max {
+		return pkg.TableSessions
+	}
+
 	return ""
 }
 

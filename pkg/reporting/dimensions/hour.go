@@ -59,6 +59,17 @@ func (d Hour) Numeric() bool {
 	return false
 }
 
+// Fill implements the TimeDimension interface.
+func (d Hour) Fill(options *DimensionExpressionOptions, includeTime bool) string {
+	tz := options.timezone()
+
+	if includeTime {
+		return fmt.Sprintf("WITH FILL FROM toStartOfHour(toDateTime(?, '%s')) TO toDateTime(?, '%s') STEP INTERVAL 1 HOUR", tz, tz)
+	}
+
+	return fmt.Sprintf("WITH FILL FROM toStartOfDay(toDateTime(?, '%s')) TO toStartOfDay(toDateTime(?, '%s')) + INTERVAL 1 DAY STEP INTERVAL 1 HOUR", tz, tz)
+}
+
 // String implements the Dimension interface.
 func (d Hour) String() string {
 	return "hour"

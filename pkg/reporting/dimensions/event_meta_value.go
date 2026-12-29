@@ -90,6 +90,16 @@ func (d EventMetaValue) Numeric() bool {
 	return false
 }
 
+// MetaPath implements the EventMetaDimension interface.
+func (d EventMetaValue) MetaPath() string {
+	return d.Path
+}
+
+// MetaColumnName implements the EventMetaDimension interface.
+func (d EventMetaValue) MetaColumnName() string {
+	return d.ColumnName
+}
+
 // String implements the Dimension interface.
 func (d EventMetaValue) String() string {
 	return "event_meta_value"

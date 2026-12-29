@@ -50,6 +50,11 @@ func (m BounceRate) Zero() any {
 	return float64(0)
 }
 
+// Requires implements the DependentMetric interface.
+func (m BounceRate) Requires() Metric {
+	return Bounces{}
+}
+
 // String implements the Metric interface.
 func (m BounceRate) String() string {
 	return "bounce_rate"

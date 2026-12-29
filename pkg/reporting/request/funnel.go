@@ -5,6 +5,8 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+
+	"github.com/pirsch-analytics/pirsch/v7/pkg/reporting/dimensions"
 )
 
 // FunnelRequest generates a funnel.
@@ -76,8 +78,6 @@ func (r *FunnelRequest) Validate() []error {
 		errs = append(errs, errors.New("funnels do not support imported statistics"))
 	}
 
-	// TODO check other relevant fields and filter combinations
-
 	if len(errs) > 0 {
 		return errs
 	}
@@ -91,14 +91,34 @@ func (r *FunnelRequest) validateSteps() []error {
 	for i, filter := range r.Filter {
 		if len(filter) == 0 {
 			errs = append(errs, fmt.Errorf("funnel step %d filters must not be empty", i+1))
-		} else {
-			for _, f := range filter {
-				errs = append(errs, validateFilterValues(f)...)
-			}
+			continue
+		}
+
+		step := r.stepRequest(filter)
+
+		for _, err := range step.validateFields() {
+			errs = append(errs, fmt.Errorf("funnel step %d: %w", i+1, err))
 		}
 	}
 
 	return errs
+}
+
+// stepRequest returns the Request used to select the sessions for a funnel step.
+func (r *FunnelRequest) stepRequest(filter []Filter) Request {
+	options := Options{}
+
+	if r.Options != nil {
+		options.Sample = r.Options.Sample
+	}
+
+	return Request{
+		SiteID:     r.SiteID,
+		Period:     r.Period,
+		Dimensions: []dimensions.Dimension{dimensions.VisitorID{}, dimensions.SessionID{}},
+		Filter:     filter,
+		Options:    &options,
+	}
 }
 
 // String implements the fmt.Stringer interface.

@@ -38,6 +38,17 @@ func (o Operator) IsComparison() bool {
 		o == OperatorLessOrEqual
 }
 
+// isEquality returns true if the Operator compares a dimension for equality.
+// This is the default for filters on a dimension, unless another operator is set.
+func (o Operator) isEquality() bool {
+	switch o {
+	case OperatorIsNot, OperatorContains, OperatorContainsNot, OperatorMatches, OperatorMatchesNot:
+		return false
+	default:
+		return !o.IsComparison()
+	}
+}
+
 // Filter filters for a Dimension connected by a logical Operator.
 type Filter struct {
 	Operator  Operator

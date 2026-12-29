@@ -96,3 +96,23 @@ func TestTimeDimensionExpressions(t *testing.T) {
 		assert.Equal(t, testCase.importedWithoutOption, testCase.dimension.ExpressionImported(nil), name)
 	}
 }
+
+func TestOptionalInterfaces(t *testing.T) {
+	assert.True(t, IsAggregated(Country{Any: true}))
+	assert.True(t, IsAggregated(EventMeta{Function: EventMetaFunctionSum}))
+	assert.False(t, IsAggregated(Country{}))
+	assert.False(t, IsAggregated(Path{}))
+
+	for _, d := range []Dimension{Time{}, Start{}, Minute{}, Hour{}, Day{}, Week{}, Month{}, Year{}} {
+		assert.True(t, IsTime(d), d.String())
+	}
+
+	assert.False(t, IsTime(Weekday{}))
+	assert.False(t, IsTime(Path{}))
+	assert.Empty(t, Time{}.Fill(nil, false))
+	assert.Equal(t, "WITH FILL FROM toStartOfWeek(toDate(?, 'UTC'), 1) TO toDate(?, 'UTC') + INTERVAL 1 DAY STEP INTERVAL 1 WEEK", Week{}.Fill(nil, false))
+
+	var meta EventMetaDimension = EventMetaValue{Path: "price", ColumnName: "price_value"}
+	assert.Equal(t, "price", meta.MetaPath())
+	assert.Equal(t, "price_value", meta.MetaColumnName())
+}

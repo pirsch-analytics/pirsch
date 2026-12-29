@@ -59,6 +59,12 @@ func (d Month) Numeric() bool {
 	return false
 }
 
+// Fill implements the TimeDimension interface.
+func (d Month) Fill(options *DimensionExpressionOptions, _ bool) string {
+	tz := options.timezone()
+	return fmt.Sprintf("WITH FILL FROM toStartOfMonth(toDate(?, '%s')) TO toDate(?, '%s') + INTERVAL 1 DAY STEP INTERVAL 1 MONTH", tz, tz)
+}
+
 // String implements the Dimension interface.
 func (d Month) String() string {
 	return "month"

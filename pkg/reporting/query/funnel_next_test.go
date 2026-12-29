@@ -121,6 +121,84 @@ func TestQueryFunnelNext(t *testing.T) {
 	assert.Equal(t, []report.FunnelNextAction{{Path: "/pricing", Visitors: 1}}, r.Actions)
 }
 
+func TestQueryDryRunFunnelNext(t *testing.T) {
+	period := saveJourneyData(t)
+	req := request.FunnelNextRequest{
+		SiteID:      1,
+		Period:      period,
+		Consecutive: true,
+		Filter:      [][]request.Filter{journeyEntryStep(t, "/")},
+	}
+	actionsQuery, actionsArgs, totalsQuery, totalsArgs, errs := NewQuery(client).DryRunFunnelNext(req)
+	assert.Empty(t, errs)
+	assert.NotEmpty(t, actionsQuery)
+	assert.NotEmpty(t, actionsArgs)
+	assert.NotEmpty(t, totalsQuery)
+	assert.NotEmpty(t, totalsArgs)
+	assert.Equal(t, totalsArgs, actionsArgs)
+	assert.NotEqual(t, actionsQuery, totalsQuery)
+
+	// the dry run queries must be executable and return the same results as FunnelNext
+	r := NewQuery(client).FunnelNext(req)
+	assert.Empty(t, r.Meta.Errors)
+	actions, err := NewQuery(client).queryFunnelNextActions(context.Background(), actionsQuery, actionsArgs)
+	assert.NoError(t, err)
+	assert.Equal(t, r.Actions, actions)
+	var visitors, noFurtherAction uint64
+	assert.NoError(t, client.QueryRow(context.Background(), totalsQuery, totalsArgs...).Scan(&visitors, &noFurtherAction))
+	assert.Equal(t, r.Visitors, visitors)
+	assert.Equal(t, r.NoFurtherAction, noFurtherAction)
+
+	// search adds arguments to the actions query only
+	req.Search = "pri"
+	searchActionsQuery, searchActionsArgs, searchTotalsQuery, searchTotalsArgs, errs := NewQuery(client).DryRunFunnelNext(req)
+	assert.Empty(t, errs)
+	assert.NotEqual(t, actionsQuery, searchActionsQuery)
+	assert.Len(t, searchActionsArgs, len(actionsArgs)+2)
+	assert.Equal(t, totalsQuery, searchTotalsQuery)
+	assert.Equal(t, totalsArgs, searchTotalsArgs)
+}
+
+func TestQueryDryRunFunnelNextError(t *testing.T) {
+	from := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	period := request.Period{
+		From: from,
+		To:   from.AddDate(0, 0, 30),
+	}
+	actionsQuery, actionsArgs, totalsQuery, totalsArgs, errs := NewQuery(client).DryRunFunnelNext(request.FunnelNextRequest{
+		SiteID: 1,
+		Period: period,
+	})
+	assert.Len(t, errs, 1)
+	assert.Empty(t, actionsQuery)
+	assert.Nil(t, actionsArgs)
+	assert.Empty(t, totalsQuery)
+	assert.Nil(t, totalsArgs)
+
+	actionsQuery, actionsArgs, totalsQuery, totalsArgs, errs = NewQuery(client).DryRunFunnelNext(request.FunnelNextRequest{
+		SiteID: 1,
+		Period: period,
+		Filter: [][]request.Filter{
+			{
+				{
+					// mixing tables within an OR group is not supported
+					Operator: request.OperatorGroupOr,
+					Filter: []request.Filter{
+						{Dimension: dimensions.Event{}, Values: []any{"Contact Button"}},
+						{Dimension: dimensions.EntryPath{}, Values: []any{"/"}},
+					},
+				},
+			},
+		},
+	})
+	assert.Len(t, errs, 1)
+	assert.Contains(t, errs[0].Error(), "funnel step 1")
+	assert.Empty(t, actionsQuery)
+	assert.Nil(t, actionsArgs)
+	assert.Empty(t, totalsQuery)
+	assert.Nil(t, totalsArgs)
+}
+
 func saveJourneyData(t *testing.T) request.Period {
 	db.CleanupDB(t, client)
 	day := time.Date(2026, time.January, 1, 10, 0, 0, 0, time.UTC)

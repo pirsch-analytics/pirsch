@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.0
+
+* added DryRunFunnelNext to query builder
+* added request validation (including funnels)
+* updated dependencies
+
 ## 7.3.2
 
 * fixed grouping metadata keys for the event name

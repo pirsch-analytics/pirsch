@@ -358,6 +358,7 @@ func TestQueryInvalidTimezone(t *testing.T) {
 			Period: request.Period{
 				Timezone: tz,
 			},
+			Metrics: []metrics.Metric{metrics.Visitors{}},
 		})
 		assert.Len(t, r.Meta.Errors, 1, tz.String())
 	}

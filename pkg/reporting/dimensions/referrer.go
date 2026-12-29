@@ -61,6 +61,11 @@ func (d Referrer) Numeric() bool {
 	return false
 }
 
+// Aggregated implements the AggregatedDimension interface.
+func (d Referrer) Aggregated() bool {
+	return d.Any
+}
+
 // String implements the Dimension interface.
 func (d Referrer) String() string {
 	return "referrer"

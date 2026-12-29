@@ -31,6 +31,12 @@ var FailIfDoubleHeaderNames = false
 // headers per their alignment in the struct definition.
 var ShouldAlignDuplicateHeadersWithStructFieldOrder = false
 
+// PromoteUnexportedEmbeddedStructs indicates whether the exported fields of an embedded struct
+// of an unexported type are mapped to CSV columns, as encoding/json does. It is off by default,
+// so existing output does not change. An embedded pointer to such a struct is always ignored.
+// Field mappings are cached per type, so set it before the first Marshal or Unmarshal.
+var PromoteUnexportedEmbeddedStructs = false
+
 // TagName defines key in the struct field's tag to scan
 var TagName = "csv"
 
@@ -88,6 +94,7 @@ func SetHeaderNormalizer(f Normalizer) {
 // CSVWriter used to format CSV
 
 var selfCSVWriter = DefaultCSVWriter
+var selfCSVWriterMutex sync.RWMutex
 
 // DefaultCSVWriter is the default SafeCSVWriter used to format CSV (cf. csv.NewWriter)
 func DefaultCSVWriter(out io.Writer) *SafeCSVWriter {
@@ -103,12 +110,23 @@ func DefaultCSVWriter(out io.Writer) *SafeCSVWriter {
 }
 
 // SetCSVWriter sets the SafeCSVWriter used to format CSV.
+// It is safe to call while other goroutines marshal. Each call to Marshal
+// uses the factory selected when it starts. To use different settings for
+// different files concurrently, pass a writer to MarshalCSV instead.
 func SetCSVWriter(csvWriter func(io.Writer) *SafeCSVWriter) {
+	selfCSVWriterMutex.Lock()
+	defer selfCSVWriterMutex.Unlock()
 	selfCSVWriter = csvWriter
 }
 
+func currentCSVWriter() func(io.Writer) *SafeCSVWriter {
+	selfCSVWriterMutex.RLock()
+	defer selfCSVWriterMutex.RUnlock()
+	return selfCSVWriter
+}
+
 func getCSVWriter(out io.Writer) *SafeCSVWriter {
-	return selfCSVWriter(out)
+	return currentCSVWriter()(out)
 }
 
 // --------------------------------------------------------------------------
@@ -328,10 +346,10 @@ func UnmarshalCSVToMap(in CSVReader, out interface{}) error {
 		if len(line) != 2 {
 			return fmt.Errorf("maps can only be created for csv of two columns")
 		}
-		if err := setField(key, line[0], false); err != nil {
+		if err := setField(key.Elem(), line[0], false); err != nil {
 			return err
 		}
-		if err := setField(value, line[1], false); err != nil {
+		if err := setField(value.Elem(), line[1], false); err != nil {
 			return err
 		}
 		outValue.SetMapIndex(key.Elem(), value.Elem())
@@ -539,45 +557,7 @@ func UnmarshalToCallbackWithError(in io.Reader, f interface{}) error {
 		return fmt.Errorf("the given function must only return error")
 	}
 
-	cerr := make(chan unmarshalResult)
-	c := reflect.MakeChan(reflect.ChanOf(reflect.BothDir, t.In(0)), 0)
-	go func() {
-		defer forwardPanic(cerr)
-		cerr <- unmarshalResult{err: UnmarshalToChan(in, c.Interface())}
-	}()
-
-	var fErr error
-	for {
-		select {
-		case res := <-cerr:
-			if err := res.get(); err != nil {
-				return err
-			}
-			return fErr
-		default:
-		}
-		v, notClosed := c.Recv()
-		if !notClosed || v.Interface() == nil {
-			if err := (<-cerr).get(); err != nil {
-				fErr = err
-			}
-			break
-		}
-
-		// callback f has already returned an error, stop processing but keep draining the chan c
-		if fErr != nil {
-			continue
-		}
-
-		results := valueFunc.Call([]reflect.Value{v})
-
-		// If the callback f returns an error, stores it and returns it in future.
-		errValue := results[0].Interface()
-		if errValue != nil {
-			fErr = errValue.(error)
-		}
-	}
-	return fErr
+	return UnmarshalToCallback(in, f)
 }
 
 // UnmarshalBytesToCallbackWithError parses the CSV from the bytes and
@@ -649,7 +629,9 @@ func CSVToMaps(reader io.Reader) ([]map[string]string, error) {
 			}
 		} else {
 			dict := map[string]string{}
-			for i := range header {
+			// A custom reader may allow variable-width records. Only map
+			// columns that have both a header and a cell in this row.
+			for i := 0; i < len(header) && i < len(record); i++ {
 				dict[header[i]] = record[i]
 			}
 			rows = append(rows, dict)
@@ -660,7 +642,7 @@ func CSVToMaps(reader io.Reader) ([]map[string]string, error) {
 
 // CSVToChanMaps parses the CSV from the reader and send a dictionary in the chan c, using the header row as the keys.
 func CSVToChanMaps(reader io.Reader, c chan<- map[string]string) error {
-	r := csv.NewReader(reader)
+	r := getCSVReader(reader)
 	var header []string
 	for {
 		record, err := r.Read()
@@ -671,8 +653,15 @@ func CSVToChanMaps(reader io.Reader, c chan<- map[string]string) error {
 			return err
 		}
 		if header == nil {
-			header = record
+			// Readers may reuse the record slice on the next call to Read.
+			if record != nil {
+				header = make([]string, len(record))
+				copy(header, record)
+			}
 		} else {
+			if len(record) != len(header) {
+				return fmt.Errorf("record has %d fields, header has %d fields", len(record), len(header))
+			}
 			dict := map[string]string{}
 			for i := range header {
 				dict[header[i]] = record[i]

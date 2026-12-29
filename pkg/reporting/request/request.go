@@ -3,7 +3,9 @@ package request
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"regexp"
+	"slices"
 
 	"github.com/pirsch-analytics/pirsch/v7/pkg/reporting/dimensions"
 	"github.com/pirsch-analytics/pirsch/v7/pkg/reporting/metrics"
@@ -66,7 +68,30 @@ func (r *Request) Validate() []error {
 		errs = append(errs, err)
 	}
 
+	errs = append(errs, r.validateFields()...)
+
+	if len(errs) > 0 {
+		return errs
+	}
+
+	return nil
+}
+
+// validateFields validates the dimensions, metrics, filters, and order and whether they can be combined.
+func (r *Request) validateFields() []error {
+	errs := make([]error, 0)
+
+	if len(r.Dimensions) == 0 && len(r.Metrics) == 0 {
+		errs = append(errs, errors.New("at least one dimension or metric is required"))
+	}
+
 	errs = append(errs, validateDimensions(r.Dimensions)...)
+	errs = append(errs, validateMetrics(r.Metrics)...)
+
+	// the following checks require all dimensions and metrics to be set
+	if slices.Contains(r.Dimensions, nil) || slices.Contains(r.Metrics, nil) {
+		return errs
+	}
 
 	for _, f := range r.Filter {
 		errs = append(errs, validateFilterValues(f)...)
@@ -77,32 +102,23 @@ func (r *Request) Validate() []error {
 	if r.Options != nil && r.Options.IncludeImportedStatistics && !r.Period.ImportedUntil.IsZero() {
 		if err := validateImportedStatistics(r.Dimensions); err != nil {
 			errs = append(errs, err)
+		} else {
+			if err := validateImportedStatisticsFilter(r.Dimensions, r.Filter); err != nil {
+				errs = append(errs, err)
+			}
+
+			if err := validateImportedStatisticsMetrics(r.Dimensions, r.Metrics); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 
-	// TODO check other relevant fields and filter combinations
-	/*
-		for _, m := range ms {
-		    switch m.(type) {
-		    case metrics.BounceRate, metrics.Bounces, metrics.SessionDuration, metrics.ViewsPerVisit:
-		        for _, d := range dims {
-		            // EventMeta is events-only — incompatible with session metrics
-		            if _, ok := d.(dimensions.EventMeta); ok {
-		                errs = append(errs, fmt.Errorf(
-		                    "metric %q cannot be used with EventMeta dimensions",
-		                    m.Column(),
-		                ))
-		            }
-		        }
-		    }
-		}
-	*/
-
-	if len(errs) > 0 {
-		return errs
+	// the combination can only be checked if the fields are valid on their own
+	if len(errs) == 0 {
+		errs = append(errs, r.validateCombination()...)
 	}
 
-	return nil
+	return errs
 }
 
 // String implements the fmt.Stringer interface.

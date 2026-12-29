@@ -59,6 +59,11 @@ func (d Country) Numeric() bool {
 	return false
 }
 
+// Aggregated implements the AggregatedDimension interface.
+func (d Country) Aggregated() bool {
+	return d.Any
+}
+
 // String implements the Dimension interface.
 func (d Country) String() string {
 	return "country"
