@@ -297,3 +297,35 @@ func TestGetRevision(t *testing.T) {
 	assert.Equal(t, "149.0", r.BrowserVersion)
 	assert.Equal(t, "149.0", r.BrowserRevision)
 }
+
+func TestUserAgentPlatform(t *testing.T) {
+	input := []struct {
+		userAgent string
+		mobile    string
+		platform  int8
+	}{
+		{"Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Mobile/15E148 Safari/604.1", "", pkg.PlatformMobile},
+		{"Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36", "", pkg.PlatformMobile},
+		{"Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Mobile Safari/537.36", "?0", pkg.PlatformMobile},
+		{"Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36", "", pkg.PlatformDesktop},
+		{"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.6 Safari/605.1.15", "", pkg.PlatformDesktop},
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36", "?0", pkg.PlatformDesktop},
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36", "?1", pkg.PlatformMobile},
+		{"Mozilla/5.0 (Unknown) Something/1.0", "", pkg.PlatformUnknown},
+	}
+	s := NewUserAgent()
+
+	for _, in := range input {
+		req, _ := http.NewRequest(http.MethodGet, "/", nil)
+		req.Header.Set("User-Agent", in.userAgent)
+
+		if in.mobile != "" {
+			req.Header.Set("Sec-CH-UA-Mobile", in.mobile)
+		}
+
+		r := &ingest.Request{Request: req}
+		_, err := s.Step(r)
+		assert.NoError(t, err)
+		assert.Equal(t, in.platform, r.Platform, in.userAgent)
+	}
+}

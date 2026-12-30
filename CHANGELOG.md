@@ -3,6 +3,7 @@
 ## 7.4.1
 
 * fixed merging imported statistics
+* fixed platform classification
 * updated Apple Privacy Relay IPs
 * updated dependencies
 
