@@ -1,5 +1,11 @@
 # Changelog
 
+## 7.4.1
+
+* fixed merging imported statistics
+* updated Apple Privacy Relay IPs
+* updated dependencies
+
 ## 7.4.0
 
 * added DryRunFunnelNext to query builder

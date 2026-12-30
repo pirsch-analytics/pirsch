@@ -4874,6 +4874,84 @@ func TestQueryImportedPageViews(t *testing.T) {
 	assert.Equal(t, time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC), r.Results[4].DimensionValues[0])
 }
 
+func TestQueryImportedPagesJoin(t *testing.T) {
+	loadTestData(t, []string{
+		"simple",
+	})
+	assert.NoError(t, client.Exec(context.Background(), `INSERT INTO "imported_page" (client_id, date, path, visitors, views, sessions, bounces) VALUES `+
+		`(1, '2025-12-30', '/', 4, 5, 4, 2), (1, '2025-12-31', '/pricing', 3, 3, 3, 3)`))
+	q, from, to := newQuery()
+	req := request.Request{
+		SiteID: 1,
+		Period: request.Period{
+			From:          from.Add(time.Hour * 24 * -3),
+			To:            to,
+			ImportedUntil: from,
+		},
+		Metrics: []metrics.Metric{
+			metrics.Visitors{},
+			metrics.Sessions{},
+			metrics.PageViews{},
+			metrics.Bounces{},
+			metrics.BounceRate{},
+		},
+		Dimensions: []dimensions.Dimension{
+			dimensions.Path{},
+		},
+		OrderBy: []request.OrderBy{
+			{
+				Metric:    metrics.Visitors{},
+				Direction: request.DirectionDESC,
+			},
+			{
+				Dimension: dimensions.Path{},
+				Direction: request.DirectionASC,
+			},
+		},
+		Options: &request.Options{
+			IncludeImportedStatistics: true,
+		},
+	}
+	req.Validate()
+
+	// the bounces are joined from the sessions table, imported statistics must be included in both queries
+	r := q.Run(req)
+	assert.Empty(t, r.Meta.Errors)
+	assert.Equal(t, pkg.TablePageViews, q.primaryTable)
+	assert.Equal(t, pkg.TableSessions, q.joinTable)
+	assert.Equal(t, pkg.TableImportedPage, q.importedTable)
+	assert.Len(t, r.Results, 2)
+	assert.Equal(t, "/", r.Results[0].DimensionValues[0])
+	assert.Equal(t, uint64(5), r.Results[0].MetricValues[0])
+	assert.Equal(t, uint64(5), r.Results[0].MetricValues[1])
+	assert.Equal(t, uint64(6), r.Results[0].MetricValues[2])
+	assert.Equal(t, uint64(2), r.Results[0].MetricValues[3])
+	assert.InDelta(t, 0.4, r.Results[0].MetricValues[4], 0.001)
+	assert.Equal(t, "/pricing", r.Results[1].DimensionValues[0])
+	assert.Equal(t, uint64(4), r.Results[1].MetricValues[0])
+	assert.Equal(t, uint64(4), r.Results[1].MetricValues[1])
+	assert.Equal(t, uint64(4), r.Results[1].MetricValues[2])
+	assert.Equal(t, uint64(3), r.Results[1].MetricValues[3])
+	assert.InDelta(t, 1, r.Results[1].MetricValues[4], 0.001)
+
+	// filtered by path
+	req.Filter = []request.Filter{
+		{
+			Operator:  request.OperatorIs,
+			Dimension: dimensions.Path{},
+			Values:    []any{"/pricing"},
+		},
+	}
+	q, _, _ = newQuery()
+	r = q.Run(req)
+	assert.Empty(t, r.Meta.Errors)
+	assert.Len(t, r.Results, 1)
+	assert.Equal(t, "/pricing", r.Results[0].DimensionValues[0])
+	assert.Equal(t, uint64(4), r.Results[0].MetricValues[0])
+	assert.Equal(t, uint64(3), r.Results[0].MetricValues[3])
+	assert.InDelta(t, 1, r.Results[0].MetricValues[4], 0.001)
+}
+
 func TestQueryImportedReferrerFiltered(t *testing.T) {
 	loadTestData(t, []string{
 		"simple",

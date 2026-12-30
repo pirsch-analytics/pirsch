@@ -8,7 +8,7 @@ require (
 	github.com/emvi/iso-639-1 v1.1.1
 	github.com/go-redis/redis/v8 v8.11.5
 	github.com/go-redsync/redsync/v4 v4.18.2
-	github.com/gocarina/gocsv v1.0.2
+	github.com/gocarina/gocsv v1.0.3
 	github.com/google/uuid v1.6.0
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/oschwald/maxminddb-golang v1.13.1

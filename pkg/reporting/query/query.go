@@ -620,7 +620,13 @@ func (q *Query) prepareRunWithJoinQueries(req request.Request) (joinQueries, err
 		primaryReq.Pagination = nil
 	}
 
-	join.primaryQuery, join.primaryArgs = q.buildQuery(primaryReq)
+	imported := q.useImportedStatistics(req)
+
+	if imported {
+		join.primaryQuery, join.primaryArgs = q.buildUnionQuery(primaryReq)
+	} else {
+		join.primaryQuery, join.primaryArgs = q.buildQuery(primaryReq)
+	}
 
 	// build query for secondary metrics
 	savedPrimaryTable := q.primaryTable
@@ -645,7 +651,16 @@ func (q *Query) prepareRunWithJoinQueries(req request.Request) (joinQueries, err
 	secondaryReq.Metrics = join.secondaryMetrics
 	secondaryReq.OrderBy = nil
 	secondaryReq.Pagination = nil
-	join.secondaryQuery, join.secondaryArgs = q.buildQuery(secondaryReq)
+
+	if imported {
+		// the bounce rate is calculated from the bounces and sessions summed up across native and imported statistics
+		join.secondaryMetrics = q.addBounceRateDependencies(join.secondaryMetrics)
+		secondaryReq.Metrics = join.secondaryMetrics
+		join.secondaryQuery, join.secondaryArgs = q.buildUnionQuery(secondaryReq)
+	} else {
+		join.secondaryQuery, join.secondaryArgs = q.buildQuery(secondaryReq)
+	}
+
 	return join, nil
 }
 
@@ -923,6 +938,29 @@ func (q *Query) mergeResults(primary []report.Result, secondary []report.Result,
 			}
 		}
 	}
+}
+
+// addBounceRateDependencies appends the bounces and sessions metrics if the bounce rate is part of given list.
+// The additional metrics are appended at the end, so that the positions of the existing metrics stay the same.
+func (q *Query) addBounceRateDependencies(list []metrics.Metric) []metrics.Metric {
+	if !slices.ContainsFunc(list, func(m metrics.Metric) bool {
+		_, ok := m.(metrics.BounceRate)
+		return ok
+	}) {
+		return list
+	}
+
+	list = slices.Clone(list)
+
+	for _, dependency := range []metrics.Metric{metrics.Bounces{}, metrics.Sessions{}} {
+		if !slices.ContainsFunc(list, func(m metrics.Metric) bool {
+			return m.Column() == dependency.Column()
+		}) {
+			list = append(list, dependency)
+		}
+	}
+
+	return list
 }
 
 func (q *Query) orderByContainsJoinMetric(order []request.OrderBy) bool {
@@ -1225,7 +1263,7 @@ func (q *Query) buildUnionQuery(req request.Request) (string, []any) {
 		}
 
 		for _, d := range req.Dimensions {
-			outerFields = append(outerFields, d.Column(""))
+			outerFields = append(outerFields, d.Column(q.primaryTable))
 		}
 
 		query.WriteString(fmt.Sprintf("SELECT %s FROM (", strings.Join(outerFields, ", ")))
@@ -1236,7 +1274,7 @@ func (q *Query) buildUnionQuery(req request.Request) (string, []any) {
 		groupColumns := make([]string, 0, len(req.Dimensions))
 
 		for _, d := range req.Dimensions {
-			groupColumns = append(groupColumns, d.Column(""))
+			groupColumns = append(groupColumns, d.Column(q.primaryTable))
 		}
 
 		if len(groupColumns) > 0 {
@@ -1293,7 +1331,7 @@ func (q *Query) buildQueryImported(req request.Request) (string, []any) {
 	query.WriteString(fmt.Sprintf(`SELECT %s FROM "%s" `, strings.Join(fields, ", "), q.importedTable))
 	query.WriteString(whereQuery)
 	args = append(args, whereArgs...)
-	args = append(args, q.writeQueryFilters(req, &query, q.importedTable, q.primaryFilter)...)
+	args = append(args, q.writeQueryFilters(req, &query, q.importedTable, q.importedFilter(req.Filter))...)
 	groupBy := make([]string, 0, len(req.Dimensions))
 
 	for _, d := range req.Dimensions {
@@ -1305,6 +1343,21 @@ func (q *Query) buildQueryImported(req request.Request) (string, []any) {
 	}
 
 	return query.String(), args
+}
+
+// importedFilter returns all filters for the imported statistics table.
+// Imported statistics are stored in a single table, so filters never require a subquery.
+func (q *Query) importedFilter(filter []request.Filter) []classifiedFilter {
+	result := make([]classifiedFilter, 0, len(filter))
+
+	for _, f := range filter {
+		result = append(result, classifiedFilter{
+			table:  q.importedTable,
+			filter: f,
+		})
+	}
+
+	return result
 }
 
 func (q *Query) buildZeroLiteral(zero any) string {
